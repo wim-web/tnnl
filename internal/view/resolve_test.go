@@ -86,9 +86,6 @@ func TestResolveTargetSelectsExactReadyTaskARN(t *testing.T) {
 	if got.TaskARN != viewSecondARN {
 		t.Errorf("Resolved.TaskARN = %q, want %q", got.TaskARN, viewSecondARN)
 	}
-	if !reflect.DeepEqual(got.Task, second) {
-		t.Errorf("Resolved.Task = %#v, want exact second task %#v", got.Task, second)
-	}
 	if got.TaskID != "task-second" {
 		t.Errorf("Resolved.TaskID = %q, want %q", got.TaskID, "task-second")
 	}

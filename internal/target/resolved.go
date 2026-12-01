@@ -1,24 +1,23 @@
 package target
 
-import (
-	"fmt"
-
-	"github.com/aws/aws-sdk-go-v2/service/ecs/types"
-)
+import "fmt"
 
 // Resolved is a fully validated ECS target ready for Session Manager.
 type Resolved struct {
 	ECSCluster    string
 	ClusterName   string
-	Task          types.Task
 	TaskARN       string
 	TaskID        string
-	Container     types.Container
 	ContainerName string
 	RuntimeID     string
 }
 
-// SSMTarget returns the ECS target identifier expected by Session Manager.
+// SSMTarget returns the Session Manager target for the runtime ID observed during selection.
 func (r Resolved) SSMTarget() string {
-	return fmt.Sprintf("ecs:%s_%s_%s", r.ClusterName, r.TaskID, r.RuntimeID)
+	return FormatSSMTarget(r.ClusterName, r.TaskID, r.RuntimeID)
+}
+
+// FormatSSMTarget returns the Session Manager target for an ECS container.
+func FormatSSMTarget(clusterName, taskID, runtimeID string) string {
+	return fmt.Sprintf("ecs:%s_%s_%s", clusterName, taskID, runtimeID)
 }

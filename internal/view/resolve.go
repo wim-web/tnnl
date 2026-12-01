@@ -123,10 +123,8 @@ func ResolveTarget(
 	return target.Resolved{
 		ECSCluster:    ecsCluster,
 		ClusterName:   clusterName,
-		Task:          selectedTask,
 		TaskARN:       taskARN,
 		TaskID:        taskID,
-		Container:     selectedContainer,
 		ContainerName: containerName,
 		RuntimeID:     runtimeID,
 	}, false, nil

@@ -133,7 +133,7 @@ func StartExecSession(
 				TokenValue: tokenValue,
 			},
 			Region: region,
-			Target: fmt.Sprintf("ecs:%s_%s_%s", clusterName, taskID, runtimeID),
+			Target: target.FormatSSMTarget(clusterName, taskID, runtimeID),
 		},
 		terminate:      terminate,
 		cleanupTimeout: remoteSessionCleanupTimeout,
