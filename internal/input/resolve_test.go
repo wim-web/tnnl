@@ -11,7 +11,7 @@ import (
 func TestResolveExecPrecedence(t *testing.T) {
 	path := writeResolveFixture(t, "exec.json", `{"cluster":" c ","service":"s","command":"bash","wait":20}`)
 	command := "zsh"
-	wait := 0
+	var wait int64
 
 	got, err := ResolveExec(path, ExecOverrides{Command: &command, Wait: &wait})
 	if err != nil {
