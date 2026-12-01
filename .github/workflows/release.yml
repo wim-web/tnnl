@@ -13,7 +13,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref }}-${{ inputs.tag || 'automatic' }}
   cancel-in-progress: false
 
 jobs:
@@ -28,6 +28,7 @@ jobs:
     outputs:
       tag_name: ${{ steps.draft.outputs.tag_name }}
       sha: ${{ steps.draft.outputs.sha }}
+      draft_id: ${{ steps.draft.outputs.draft_id }}
       pr_branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName || '' }}
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
@@ -42,6 +43,7 @@ jobs:
         env:
           REQUESTED_TAG: ${{ inputs.tag }}
           CREATED_TAG: ${{ steps.release.outputs.tag_name }}
+          CREATED_SHA: ${{ steps.release.outputs.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -53,18 +55,30 @@ jobs:
             echo "Expected a release tag of the form vX.Y.Z." >&2
             exit 1
           fi
-          draft=$(gh release view "$tag" --json isDraft --jq .isDraft)
-          if [[ "$draft" == true ]]; then
-            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)
-            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "Could not resolve a commit for $tag" >&2
-              exit 1
-            fi
-            echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
-            echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          else
+          release=$(gh release view "$tag" --json databaseId,isDraft,tagName,targetCommitish)
+          if [[ $(jq -r '.isDraft' <<< "$release") == false ]]; then
             echo "Release $tag is already published."
+            exit 0
           fi
+          draft_id=$(jq -er --arg tag "$tag" 'select(.isDraft == true and .tagName == $tag) | .databaseId | numbers' <<< "$release")
+          # Release Please records the release PR merge commit in target_commitish.
+          sha=$(jq -r '.targetCommitish' <<< "$release")
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Draft $tag has no original commit SHA in target_commitish." >&2
+            exit 1
+          fi
+          if [[ -n "$CREATED_SHA" && "$CREATED_SHA" != "$sha" ]]; then
+            echo "Release Please returned $CREATED_SHA for $tag, but the draft targets $sha." >&2
+            exit 1
+          fi
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)
+          if [[ "$tag_sha" != "$sha" ]]; then
+            echo "$tag points to $tag_sha, but the draft targets $sha." >&2
+            exit 1
+          fi
+          echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "draft_id=$draft_id" >> "$GITHUB_OUTPUT"
 
   test-release-pr:
     needs: release-please
@@ -90,58 +104,85 @@ jobs:
     with:
       sha: ${{ needs.release-please.outputs.sha }}
 
+  verify-release:
+    needs: release-please
+    if: needs.release-please.outputs.sha != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-artifacts.yml
+    with:
+      sha: ${{ needs.release-please.outputs.sha }}
+      tag: ${{ needs.release-please.outputs.tag_name }}
+
   release:
-    needs: [release-please, test-tag]
-    if: needs.test-tag.result == 'success'
+    needs: [release-please, test-tag, verify-release]
+    if: >-
+      needs.test-tag.result == 'success' &&
+      needs.verify-release.result == 'success' &&
+      needs.verify-release.outputs.artifact-id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: release-publish-${{ needs.release-please.outputs.tag_name }}
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
       RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
       RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
+      DRAFT_ID: ${{ needs.release-please.outputs.draft_id }}
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          ref: ${{ env.RELEASE_SHA }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Install pinned tools
-        uses: aquaproj/aqua-installer@b8be739961814ee66b9e0d505f4d5de0d2eff047 # v4.1.2
-        with:
-          aqua_version: v2.66.1
-          enable_aqua_install: true
-          packages: go goreleaser
-
-      - name: Build without publishing
-        run: goreleaser release --clean --skip=publish
-        env:
-          GORELEASER_CURRENT_TAG: ${{ env.RELEASE_TAG }}
-
-      - name: Verify checksums and version
-        run: >-
-          bash script/verify-release-artifacts.sh
-          "$RELEASE_TAG" dist tnnl_linux_amd64.tar.gz
+          artifact-ids: ${{ needs.verify-release.outputs.artifact-id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: dist
 
       - name: Upload verified files and publish the draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+        shell: bash
+        working-directory: dist
         run: |
-          draft_id=$(gh release view "$RELEASE_TAG" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')
-          if [[ -z "$draft_id" ]]; then
-            echo "Release $RELEASE_TAG is already published. Stopping before upload." >&2
+          release="repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID"
+          draft_upload_url() {
+            gh api "$release" | jq -er --argjson id "$DRAFT_ID" --arg tag "$RELEASE_TAG" --arg sha "$RELEASE_SHA" '
+              if .id == $id and .draft == true and .tag_name == $tag and .target_commitish == $sha
+              then .upload_url | split("{")[0]
+              else error("Release is no longer the selected draft for \($tag) at \($sha)") end'
+          }
+          remote_assets() {
+            gh api --paginate --slurp "$release/assets?per_page=100" |
+              jq -c '[.[][] | {name, digest}] | sort_by(.name)'
+          }
+
+          upload_url=$(draft_upload_url)
+          expected=$(sha256sum tnnl_{darwin,linux}_{amd64,arm64}.tar.gz checksums.txt |
+            jq -Rnc '[inputs | split("  ") | {name: .[1], digest: ("sha256:" + .[0])}] | sort_by(.name)')
+          remote=$(remote_assets)
+          missing=$(jq -nr --argjson expected "$expected" --argjson remote "$remote" '
+            if ($remote - $expected) != [] then error("Unexpected or stale draft assets: \($remote - $expected)")
+            else ($expected - $remote)[].name end')
+          while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            curl --fail --silent --show-error --output /dev/null \
+              --header "Authorization: Bearer $GH_TOKEN" --header "Content-Type: application/octet-stream" \
+              --data-binary "@$name" "$upload_url?name=$name"
+          done <<< "$missing"
+
+          remote=$(remote_assets)
+          if [[ "$remote" != "$expected" ]]; then
+            echo "Draft assets differ from the five verified files. Remote assets: $remote" >&2
             exit 1
           fi
-          gh release upload "$RELEASE_TAG" \
-            dist/tnnl_{darwin,linux}_{amd64,arm64}.tar.gz dist/checksums.txt --clobber
+          draft_upload_url >/dev/null
           tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$RELEASE_TAG" --jq .sha)
           if [[ "$tag_sha" != "$RELEASE_SHA" ]]; then
             echo "$RELEASE_TAG now points to $tag_sha, tested $RELEASE_SHA" >&2
             exit 1
           fi
           # Keep GitHub's version ordering when an older draft resumes.
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$draft_id" \
+          gh api --method PATCH "$release" \
             -F draft=false -f make_latest=legacy --silent

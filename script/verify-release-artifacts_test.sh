@@ -29,6 +29,19 @@ other_asset="tnnl_${other_os}_amd64.tar.gz"
 tar_called="$fixture_root/tar-called"
 mkdir -p "$dist" "$source_dir" "$tool_dir"
 
+# Run the same shell step and platform list that gate publication.
+mkdir "$fixture_root/script"
+ln -s "$verifier" "$fixture_root/script/verify-release-artifacts.sh"
+ruby -ryaml -e '
+  job = YAML.load_file(ARGV[0]).fetch("jobs").fetch("verify")
+  File.write(ARGV[1], job.fetch("steps").find { |step| step["run"] }.fetch("run"))
+  puts job.fetch("strategy").fetch("matrix").fetch("include").map { |row| row.fetch("platform") }
+' "$repo_root/.github/workflows/release-artifacts.yml" "$fixture_root/verify-job" > "$fixture_root/platforms"
+
+run_verify_job() {
+  (cd "$fixture_root" && PLATFORM="$1" RELEASE_TAG="$2" "$bash_path" -eo pipefail verify-job)
+}
+
 export VERIFY_RELEASE_TEST_HOST_TAR="$host_tar"
 export VERIFY_RELEASE_TEST_TAR_CALLED="$tar_called"
 cat >"$tool_dir/tar" <<'EOF'
@@ -117,6 +130,7 @@ expect_failure() {
 
 package_release "1.2.3"
 cp "$dist/checksums.txt" "$fixture_root/valid-checksums"
+cp "$dist/$asset" "$fixture_root/native-release.tar.gz"
 
 expect_success "valid release" "v1.2.3" "$dist" "$asset"
 
@@ -168,6 +182,10 @@ mv "$fixture_root/$other_asset" "$dist/$other_asset"
 package_binary "dev"
 write_checksums
 expect_failure "development version" "release version mismatch: got dev, want 1.2.3" "v1.2.3" "$dist" "$asset"
+if output=$(run_verify_job "${host_os}_${host_arch}" v1.2.3 2>&1) || [[ "$output" != *"got dev, want 1.2.3"* ]]; then
+  fail "tagged workflow accepted the native dev binary or failed for the wrong reason: $output"
+fi
+cp "$dist/$asset" "$fixture_root/native-dev.tar.gz"
 
 expect_failure "unsupported asset" "unsupported release asset" "v1.2.3" "$dist" "missing.tar.gz"
 expect_failure "invalid tag" "invalid release tag" "1.2.3" "$dist" "$asset"
@@ -182,5 +200,36 @@ mkdir -p "$empty_path"
 package_release "1.2.3-SNAPSHOT-deadbee"
 expect_success "snapshot release" "--allow-snapshot" "v1.2.3-SNAPSHOT-deadbee" "$dist" "$asset"
 expect_failure "snapshot requires opt-in" "invalid release tag" "v1.2.3-SNAPSHOT-deadbee" "$dist" "$asset"
+echo '{"version":"1.2.3-SNAPSHOT-deadbee"}' > "$dist/metadata.json"
+run_verify_job "${host_os}_${host_arch}" ""
 
+# Replay all four jobs on one host. Save each real target's file(1) header,
+# then use locally executable Go archives for the version commands.
+while IFS= read -r platform; do
+  archive="tnnl_$platform.tar.gz"
+  "$host_tar" -xOzf "$dist/$archive" tnnl > "$source_dir/header-sample"
+  file -b "$source_dir/header-sample" > "$fixture_root/$archive.header"
+  if [[ "$platform" == linux_arm64 ]]; then
+    cp "$fixture_root/native-dev.tar.gz" "$dist/$archive"
+  else
+    cp "$fixture_root/native-release.tar.gz" "$dist/$archive"
+  fi
+done < "$fixture_root/platforms"
+write_checksums
+export VERIFY_RELEASE_TEST_HEADERS="$fixture_root"
+cat > "$tool_dir/file" <<'EOF'
+#!/bin/sh
+archive=$(basename "$(dirname "$2")")
+cat "$VERIFY_RELEASE_TEST_HEADERS/$archive.header"
+EOF
+chmod 0755 "$tool_dir/file"
+rejected=()
+while IFS= read -r platform; do
+  if ! output=$(run_verify_job "$platform" v1.2.3 2>&1); then
+    [[ "$output" == *"release version mismatch: got dev, want 1.2.3"* ]] || fail "$platform: $output"
+    rejected+=("$platform")
+  fi
+done < "$fixture_root/platforms"
+[[ "${rejected[*]:-}" == linux_arm64 ]] || fail "expected only the Linux arm64 dev binary to fail: ${rejected[*]:-}"
+echo "release matrix rejected linux_arm64 at dev and accepted the other three at 1.2.3"
 echo "release artifact verifier fixture tests passed"
