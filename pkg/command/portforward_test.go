@@ -97,8 +97,9 @@ func TestStartPortForwardSessionUsesCallerContextAndExactInput(t *testing.T) {
 			StreamURL:  portStreamURL,
 			TokenValue: portToken,
 		},
-		Region: portRegion,
-		Target: portTarget,
+		Region:          portRegion,
+		Target:          portTarget,
+		LocalPortNumber: aws.String("15432"),
 	}
 	if session.ID != portSessionID {
 		t.Fatalf("RemoteSession.ID = %q, want %q", session.ID, portSessionID)

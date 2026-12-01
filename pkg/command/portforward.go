@@ -80,6 +80,15 @@ func StartPortForwardSession(
 		return RemoteSession{}, cleanup(err)
 	}
 
+	var localPort *string
+	switch doc {
+	case PORT_FORWARD_DOCUMENT_NAME, REMOTE_PORT_FORWARD_DOCUMENT_NAME:
+		var requested string
+		if ports := params["localPortNumber"]; len(ports) > 0 {
+			requested = ports[0]
+		}
+		localPort = &requested
+	}
 	return RemoteSession{
 		ID: sessionID,
 		Invocation: session_manager.Invocation{
@@ -88,8 +97,9 @@ func StartPortForwardSession(
 				StreamURL:  streamURL,
 				TokenValue: tokenValue,
 			},
-			Region: region,
-			Target: portTarget.SSMTarget,
+			Region:          region,
+			Target:          portTarget.SSMTarget,
+			LocalPortNumber: localPort,
 		},
 		terminate:      terminate,
 		cleanupTimeout: remoteSessionCleanupTimeout,

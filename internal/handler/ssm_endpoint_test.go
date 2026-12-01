@@ -52,6 +52,7 @@ fi
 [ "$#" = 6 ] || exit 1
 [ "$2" = us-east-1 ] && [ -z "$4" ] && [ "$AWS_PROFILE" = fixture ] || exit 1
 printf '%s' "$6" > "$TNNL_TEST_SSM_ENDPOINT"
+echo "Port 15432 opened for sessionId fixture."
 `
 	if err := os.WriteFile(filepath.Join(dir, session_manager.CommandName), []byte(plugin), 0o700); err != nil {
 		t.Fatal(err)

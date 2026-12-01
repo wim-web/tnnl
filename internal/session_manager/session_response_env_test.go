@@ -22,7 +22,6 @@ func TestPluginSessionResponseTransport(t *testing.T) {
 	const inherited = "inherited fixture value"
 	t.Setenv("AWS_SSM_START_SESSION_RESPONSE", inherited)
 	t.Setenv("AWS_PROFILE", "fixture-profile")
-	t.Setenv("AWS_ENDPOINT_URL_SSM", "https://ssm.example")
 
 	for _, tt := range []struct{ name, stdout, stderr, transport string }{
 		{"older release", "1.2.99.9", "", "argv"},
@@ -48,7 +47,9 @@ func TestPluginSessionResponseTransport(t *testing.T) {
 			t.Setenv(helperVersionStdoutEnv, "")
 			t.Setenv(helperVersionStderrEnv, "")
 			t.Setenv(helperResponseTransportEnv, tt.transport)
-			if err := plugin.Run(t.Context(), validInvocation()); err != nil {
+			invocation := validInvocation()
+			invocation.SSMBaseEndpoint = "https://ssm.example"
+			if err := plugin.Run(t.Context(), invocation); err != nil {
 				t.Fatal(err)
 			}
 			if os.Getenv("AWS_SSM_START_SESSION_RESPONSE") != inherited {
@@ -87,7 +88,7 @@ func checkResponseTransport() error {
 
 	invocation := validInvocation()
 	if len(args) != 6 || args[1] != invocation.Region || args[2] != "StartSession" ||
-		args[3] != "fixture-profile" || args[5] != "https://ssm.example" {
+		args[3] != "" || os.Getenv("AWS_PROFILE") != "fixture-profile" || args[5] != "https://ssm.example" {
 		return errors.New("unexpected plugin arguments")
 	}
 	var request map[string]string
