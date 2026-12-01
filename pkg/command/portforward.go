@@ -92,21 +92,16 @@ func StartPortForwardSession(
 		}
 		localPort = &requested
 	}
-	return RemoteSession{
-		ID: sessionID,
-		Invocation: session_manager.Invocation{
-			Response: session_manager.SessionResponse{
-				SessionID:  sessionID,
-				StreamURL:  streamURL,
-				TokenValue: tokenValue,
-			},
-			Region:          region,
-			Target:          portTarget.SSMTarget,
-			LocalPortNumber: localPort,
+	return newRemoteSession(session_manager.Invocation{
+		Response: session_manager.SessionResponse{
+			SessionID:  sessionID,
+			StreamURL:  streamURL,
+			TokenValue: tokenValue,
 		},
-		terminate:      terminate,
-		cleanupTimeout: remoteSessionCleanupTimeout,
-	}, nil
+		Region:          region,
+		Target:          portTarget.SSMTarget,
+		LocalPortNumber: localPort,
+	}, terminate), nil
 }
 
 func invalidSessionResponse(operation, detail string) error {
