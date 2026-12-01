@@ -18,6 +18,8 @@ var RootCmd = &cobra.Command{
 		"session-manager-plugin (Session Manager Plugin) must be installed and available on PATH.",
 	SilenceErrors: true,
 	SilenceUsage:  true,
+	// Keep Cobra's subcommand lookup and typo suggestions, then check arguments after "--".
+	PreRunE: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if shortVersion {
 			return writeVersion(cmd)
@@ -42,6 +44,7 @@ var shortVersion bool
 var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print the version",
+	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return writeVersion(cmd)
 	},

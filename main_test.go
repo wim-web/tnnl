@@ -25,6 +25,10 @@ func TestCLIBinaryContracts(t *testing.T) {
 		t.Fatalf("build release-version CLI: %v\n%s", err, output)
 	}
 
+	t.Run("unexpected positional arguments", func(t *testing.T) {
+		testUnexpectedPositionalArgs(t, binary)
+	})
+
 	t.Run("linker version", func(t *testing.T) {
 		for _, tt := range []struct {
 			name string

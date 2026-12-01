@@ -23,8 +23,9 @@ func newExecCommand(run execRunner) *cobra.Command {
 			"Input values use this precedence: explicit flag > input JSON > default.\n" +
 			"--wait 0 performs one logical eligibility lookup. A positive --wait polls readiness after cluster selection\n" +
 			"until an eligible task is ready or the timeout expires.",
-		Example: "  tnnl exec --command sh --wait 0\n" +
+		Example: "  tnnl exec --command pwd --wait 0\n" +
 			"  tnnl exec --input-file exec-input.json",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := cmd.Flags().GetString(inputFileName)
 			if err != nil {

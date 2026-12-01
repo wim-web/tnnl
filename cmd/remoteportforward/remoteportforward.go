@@ -27,6 +27,7 @@ func newRemotePortforwardCommand(run remotePortforwardRunner) *cobra.Command {
 		Example: "  tnnl remoteportforward --remote-port 3306 --host db.internal\n" +
 			"  tnnl remoteportforward --input-file remoteportforward-input.json\n" +
 			"  tnnl remoteportforward make-input-file",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := cmd.Flags().GetString(inputFileName)
 			if err != nil {

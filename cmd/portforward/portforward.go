@@ -26,6 +26,7 @@ func newPortforwardCommand(run portforwardRunner) *cobra.Command {
 		Example: "  tnnl portforward --target-port 8080\n" +
 			"  tnnl portforward --input-file portforward-input.json\n" +
 			"  tnnl portforward make-input-file",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := cmd.Flags().GetString(inputFileName)
 			if err != nil {
