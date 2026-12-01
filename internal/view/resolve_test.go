@@ -86,14 +86,11 @@ func TestResolveTargetSelectsExactReadyTaskARN(t *testing.T) {
 	if got.TaskARN != viewSecondARN {
 		t.Errorf("Resolved.TaskARN = %q, want %q", got.TaskARN, viewSecondARN)
 	}
-	if got.TaskID != "task-second" {
-		t.Errorf("Resolved.TaskID = %q, want %q", got.TaskID, "task-second")
+	if got.ContainerName != "app" {
+		t.Errorf("Resolved.ContainerName = %q, want app", got.ContainerName)
 	}
-	if got.ContainerName != "app" || got.RuntimeID != "runtime-second" {
-		t.Errorf("resolved container = (%q, %q), want (%q, %q)", got.ContainerName, got.RuntimeID, "app", "runtime-second")
-	}
-	if want := "ecs:production_task-second_runtime-second"; got.SSMTarget() != want {
-		t.Errorf("Resolved.SSMTarget() = %q, want %q", got.SSMTarget(), want)
+	if want := "ecs:production_task-second_runtime-second"; got.SSMTarget != want {
+		t.Errorf("Resolved.SSMTarget = %q, want %q", got.SSMTarget, want)
 	}
 }
 
@@ -139,8 +136,8 @@ func TestResolveTargetWaitsAfterClusterResolution(t *testing.T) {
 	if resolver.waitClock == nil {
 		t.Error("WaitForEligibleTasks clock = nil, want production clock")
 	}
-	if got.ECSCluster != viewClusterARN || got.ClusterName != "production" {
-		t.Errorf("resolved cluster = (%q, %q), want (%q, %q)", got.ECSCluster, got.ClusterName, viewClusterARN, "production")
+	if got.ECSCluster != viewClusterARN {
+		t.Errorf("resolved ECS cluster = %q, want %q", got.ECSCluster, viewClusterARN)
 	}
 }
 
@@ -298,8 +295,8 @@ func TestResolveTargetAutomaticSelection(t *testing.T) {
 		if chooseCalls != 1 {
 			t.Fatalf("chooser call count = %d, want task chooser only", chooseCalls)
 		}
-		if got.ContainerName != "app" || got.RuntimeID != "runtime-app" {
-			t.Errorf("resolved container = (%q, %q), want (%q, %q)", got.ContainerName, got.RuntimeID, "app", "runtime-app")
+		if got.ContainerName != "app" || got.SSMTarget != "ecs:production_task-first_runtime-app" {
+			t.Errorf("unexpected resolved container or session target: %+v", got)
 		}
 	})
 }
@@ -464,8 +461,8 @@ func TestResolveTargetPreservesFullClusterARN(t *testing.T) {
 	if got.ECSCluster != viewClusterARN {
 		t.Errorf("Resolved.ECSCluster = %q, want exact trimmed ARN %q", got.ECSCluster, viewClusterARN)
 	}
-	if got.ClusterName != "production" {
-		t.Errorf("Resolved.ClusterName = %q, want %q", got.ClusterName, "production")
+	if got.SSMTarget != "ecs:production_task-first_runtime" {
+		t.Errorf("unexpected SSM target for full cluster ARN: %q", got.SSMTarget)
 	}
 	if resolver.waitCluster != viewClusterARN {
 		t.Errorf("WaitForEligibleTasks cluster = %q, want exact ARN %q", resolver.waitCluster, viewClusterARN)

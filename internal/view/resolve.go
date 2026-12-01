@@ -122,11 +122,9 @@ func ResolveTarget(
 
 	return target.Resolved{
 		ECSCluster:    ecsCluster,
-		ClusterName:   clusterName,
 		TaskARN:       taskARN,
-		TaskID:        taskID,
 		ContainerName: containerName,
-		RuntimeID:     runtimeID,
+		SSMTarget:     target.FormatSSMTarget(clusterName, taskID, runtimeID),
 	}, false, nil
 }
 

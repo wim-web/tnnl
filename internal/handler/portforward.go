@@ -77,7 +77,7 @@ func portforwardHandler(
 	remote, err := command.StartPortForwardSession(
 		ctx,
 		ssmClient,
-		command.PortTarget{SSMTarget: resolved.SSMTarget()},
+		command.PortTarget{SSMTarget: resolved.SSMTarget},
 		cfg.Region,
 		doc,
 		parameters,
