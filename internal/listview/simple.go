@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
@@ -17,7 +18,17 @@ var (
 	listWidth         = 20
 	itemStyle         = lipgloss.NewStyle().PaddingLeft(4)
 	selectedItemStyle = lipgloss.NewStyle().PaddingLeft(2).Foreground(lipgloss.Color("170"))
+	selectKey         = pickerKey("select", "enter")
+	quitKeys          = map[list.FilterState]key.Binding{
+		list.Unfiltered:    pickerKey("quit", "q", "esc", "ctrl+c"),
+		list.Filtering:     pickerKey("quit", "ctrl+c"),
+		list.FilterApplied: pickerKey("quit", "q", "ctrl+c"),
+	}
 )
+
+func pickerKey(action string, keys ...string) key.Binding {
+	return key.NewBinding(key.WithKeys(keys...), key.WithHelp(strings.Join(keys, "/"), action))
+}
 
 type Option struct {
 	Label string
@@ -48,12 +59,13 @@ func renderOptions(ctx context.Context, title string, options []Option, programO
 
 	listModel := list.New(items, itemDelegate{}, listWidth, listHeight)
 	listModel.Title = title
-	m := model{list: listModel}
-
-	// main handles SIGINT and SIGTERM through ctx. Bubble Tea treats SIGTERM as a normal quit.
+	listModel.DisableQuitKeybindings()
+	listModel.KeyMap.AcceptWhileFiltering.SetHelp("enter/tab", "apply filter")
+	listModel.KeyMap.CancelWhileFiltering.SetHelp("esc", "cancel filter")
+	// main delivers SIGINT and SIGTERM through ctx.
 	programOptions = append(programOptions, tea.WithContext(ctx), tea.WithoutSignalHandler())
-	mi, err := tea.NewProgram(m, programOptions...).Run()
 
+	mi, err := tea.NewProgram(model{list: listModel}, programOptions...).Run()
 	if err != nil {
 		if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
 			err = fmt.Errorf("%w: %w", err, cause)
@@ -66,7 +78,7 @@ func renderOptions(ctx context.Context, title string, options []Option, programO
 		return "", false, fmt.Errorf("unexpected model type %T", mi)
 	}
 
-	return m.choice, m.quitting, nil
+	return m.choice, m.outcome != selected, nil
 }
 
 type item struct {
@@ -98,11 +110,19 @@ func (d itemDelegate) Render(w io.Writer, m list.Model, index int, listItem list
 	fmt.Fprint(w, fn(str))
 }
 
+type pickerOutcome uint8
+
+const (
+	choosing pickerOutcome = iota
+	selected
+	canceled
+)
+
 type model struct {
 	list           list.Model
 	filterRevision uint64
 	choice         string
-	quitting       bool
+	outcome        pickerOutcome
 }
 
 func (m model) Init() tea.Cmd {
@@ -136,6 +156,9 @@ func tagFilterMatches(revision uint64, cmd tea.Cmd) tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.outcome != choosing {
+		return m, nil
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.list.SetWidth(msg.Width)
@@ -150,37 +173,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case list.FilterMatchesMsg:
 		return m, nil
 
-	case tea.KeyMsg:
-		keypress := msg.String()
-		press, pressed := msg.(tea.KeyPressMsg)
-		if pressed && m.list.SettingFilter() &&
-			(keypress == "enter" || key.Matches(press, m.list.KeyMap.AcceptWhileFiltering)) {
+	case tea.KeyPressMsg:
+		switch {
+		case key.Matches(msg, quitKeys[m.list.FilterState()]):
+			m.outcome = canceled
+			return m, tea.Quit
+		case m.list.SettingFilter() && (key.Matches(msg, selectKey) || key.Matches(msg, m.list.KeyMap.AcceptWhileFiltering)):
 			if query := m.list.FilterValue(); query == "" {
 				m.list.ResetFilter()
 			} else {
-				// Resolve the submitted query even if its preview is still in flight.
+				// Apply the submitted query even if its preview is still in flight.
 				m.list.SetFilterText(query)
 				m.list.FilterInput.Blur()
 			}
 			return m, nil
-		}
-		switch keypress {
-		case "ctrl+c", "q":
-			if m.list.FilterState() == list.Filtering {
-				break
-			}
-			m.quitting = true
-			return m, tea.Quit
-
-		case "enter":
-			if !pressed || press.IsRepeat {
-				return m, nil
-			}
+		case key.Matches(msg, selectKey) && !msg.IsRepeat:
 			i, ok := m.list.SelectedItem().(item)
 			if !ok {
 				return m, nil
 			}
 			m.choice = i.Value
+			m.outcome = selected
 			return m, tea.Quit
 		}
 	}
@@ -199,7 +212,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) View() tea.View {
-	v := tea.NewView("\n" + m.list.View())
+	actions := []key.Binding{quitKeys[m.list.FilterState()]}
+	if !m.list.SettingFilter() {
+		actions = append([]key.Binding{selectKey}, actions...)
+	}
+	v := tea.NewView("\n" + m.list.View() + "\n" + m.list.Styles.HelpStyle.PaddingTop(0).Render(m.list.Help.ShortHelpView(actions)))
 	v.AltScreen = true
 	return v
 }
