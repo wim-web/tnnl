@@ -164,7 +164,6 @@ func TestExecHandlerPreflightFailureStopsBeforeAWS(t *testing.T) {
 			t.Fatal("chooser called")
 			return "", false, nil
 		},
-		availablePort: func() (int, error) { t.Fatal("availablePort called"); return 0, nil },
 	}
 
 	err := execHandler(context.Background(), validExecHandlerInput(), deps)
@@ -366,10 +365,6 @@ func handlerDependencies(
 				t.Fatalf("task values = %#v, want exact ARN order", options)
 			}
 			return options[1].Value, false, nil
-		},
-		availablePort: func() (int, error) {
-			t.Fatal("availablePort called from exec handler")
-			return 0, nil
 		},
 	}
 }

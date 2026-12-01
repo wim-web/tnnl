@@ -12,7 +12,6 @@ import (
 	"github.com/wim-web/tnnl/internal/target"
 	"github.com/wim-web/tnnl/internal/view"
 	"github.com/wim-web/tnnl/pkg/command"
-	"github.com/wim-web/tnnl/pkg/port"
 )
 
 type ecsAPI interface {
@@ -26,12 +25,11 @@ type ssmAPI interface {
 }
 
 type dependencies struct {
-	loadConfig    func(context.Context) (aws.Config, error)
-	newECS        func(aws.Config) ecsAPI
-	newSSM        func(aws.Config) ssmAPI
-	preflight     func(context.Context) (session_manager.Plugin, error)
-	choose        view.Choose
-	availablePort func() (int, error)
+	loadConfig func(context.Context) (aws.Config, error)
+	newECS     func(aws.Config) ecsAPI
+	newSSM     func(aws.Config) ssmAPI
+	preflight  func(context.Context) (session_manager.Plugin, error)
+	choose     view.Choose
 }
 
 func productionDependencies() dependencies {
@@ -45,8 +43,7 @@ func productionDependencies() dependencies {
 		newSSM: func(cfg aws.Config) ssmAPI {
 			return ssm.NewFromConfig(cfg)
 		},
-		preflight:     session_manager.Preflight,
-		choose:        listview.RenderOptions,
-		availablePort: port.AvailablePort,
+		preflight: session_manager.Preflight,
+		choose:    listview.RenderOptions,
 	}
 }

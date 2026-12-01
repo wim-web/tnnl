@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -18,10 +17,7 @@ func PortforwardHandler(ctx context.Context, in input.PortForwardInput) error {
 }
 
 func portForwardHandler(ctx context.Context, in input.PortForwardInput, deps dependencies) error {
-	params := map[string][]string{
-		"portNumber":      {in.TargetPortNumber},
-		"localPortNumber": {in.LocalPortNumber},
-	}
+	params := portForwardParameters(in.TargetPortNumber, in.LocalPortNumber)
 	return portforwardHandler(ctx, command.PORT_FORWARD_DOCUMENT_NAME, params, in.EcsParameter, deps)
 }
 
@@ -30,12 +26,18 @@ func RemotePortforwardHandler(ctx context.Context, in input.RemotePortForwardInp
 }
 
 func remotePortForwardHandler(ctx context.Context, in input.RemotePortForwardInput, deps dependencies) error {
-	params := map[string][]string{
-		"portNumber":      {in.RemotePortNumber},
-		"localPortNumber": {in.LocalPortNumber},
-		"host":            {in.Host},
-	}
+	params := portForwardParameters(in.RemotePortNumber, in.LocalPortNumber)
+	params["host"] = []string{in.Host}
 	return portforwardHandler(ctx, command.REMOTE_PORT_FORWARD_DOCUMENT_NAME, params, in.EcsParameter, deps)
+}
+
+func portForwardParameters(portNumber, localPortNumber string) map[string][]string {
+	params := map[string][]string{"portNumber": {portNumber}}
+	// Omission lets the plugin bind port 0 and report the port its listener received.
+	if strings.TrimSpace(localPortNumber) != "" {
+		params["localPortNumber"] = []string{localPortNumber}
+	}
+	return params
 }
 
 func portforwardHandler(
@@ -71,19 +73,6 @@ func portforwardHandler(
 		return nil
 	}
 
-	params := cloneParameters(parameters)
-	localPort := firstParameter(params, "localPortNumber")
-	if strings.TrimSpace(localPort) == "" {
-		allocated, err := deps.availablePort()
-		if err != nil {
-			return fmt.Errorf("allocate local port: %w", err)
-		}
-		if allocated < 1 || allocated > 65535 {
-			return fmt.Errorf("allocate local port: returned invalid port %d", allocated)
-		}
-		params["localPortNumber"] = []string{strconv.Itoa(allocated)}
-	}
-
 	ssmClient := deps.newSSM(cfg)
 	remote, err := command.StartPortForwardSession(
 		ctx,
@@ -91,7 +80,7 @@ func portforwardHandler(
 		command.PortTarget{SSMTarget: resolved.SSMTarget()},
 		cfg.Region,
 		doc,
-		params,
+		parameters,
 	)
 	if err != nil {
 		return err
@@ -99,20 +88,4 @@ func portforwardHandler(
 
 	remote.Invocation.SSMBaseEndpoint = aws.ToString(ssmClient.Options().BaseEndpoint)
 	return remote.Run(ctx, plugin)
-}
-
-func cloneParameters(parameters map[string][]string) map[string][]string {
-	cloned := make(map[string][]string, len(parameters))
-	for name, values := range parameters {
-		cloned[name] = append([]string(nil), values...)
-	}
-	return cloned
-}
-
-func firstParameter(parameters map[string][]string, name string) string {
-	values := parameters[name]
-	if len(values) == 0 {
-		return ""
-	}
-	return values[0]
 }
