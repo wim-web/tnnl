@@ -53,6 +53,11 @@ func runHelperProcess(mode string) {
 	}
 
 	switch mode {
+	case helperModeResponseTransport:
+		if err := checkResponseTransport(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	case helperModeVersion:
 		record := preflightProcessRecord{
 			Arguments:      os.Args[1:],
@@ -222,7 +227,10 @@ func TestPreflightReportsMissingPlugin(t *testing.T) {
 			}
 			return "", notFound
 		},
-		commandContext: unusedProcessFactory(t),
+		versionOutput: func(context.Context, string) ([]byte, error) {
+			t.Fatal("version probe called unexpectedly")
+			return nil, nil
+		},
 		preflightLimit: time.Second,
 	}
 
@@ -239,10 +247,8 @@ func TestPreflightReportsVersionFailureWithOutput(t *testing.T) {
 	versionErr := errors.New("exit status 1")
 	deps := dependencies{
 		lookPath: func(string) (string, error) { return "/plugin", nil },
-		commandContext: func(context.Context, string, ...string) command {
-			return commandFunc(func() ([]byte, error) {
-				return []byte("unsupported version\n"), versionErr
-			})
+		versionOutput: func(context.Context, string) ([]byte, error) {
+			return []byte("unsupported version\n"), versionErr
 		},
 		preflightLimit: time.Second,
 	}
@@ -259,8 +265,8 @@ func TestPreflightReportsVersionFailureWithOutput(t *testing.T) {
 func TestPreflightRejectsEmptyVersionOutput(t *testing.T) {
 	deps := dependencies{
 		lookPath: func(string) (string, error) { return "/plugin", nil },
-		commandContext: func(context.Context, string, ...string) command {
-			return commandFunc(func() ([]byte, error) { return []byte(" \n\t"), nil })
+		versionOutput: func(context.Context, string) ([]byte, error) {
+			return []byte(" \n\t"), nil
 		},
 		preflightLimit: time.Second,
 	}
@@ -690,20 +696,6 @@ func assertPreflightStopsAfterContext(t *testing.T, ctx context.Context, endCont
 		}
 	case <-time.After(resultLimit):
 		t.Fatalf("Preflight waited for inherited output pipes beyond %s result limit", resultLimit)
-	}
-}
-
-type commandFunc func() ([]byte, error)
-
-func (f commandFunc) CombinedOutput() ([]byte, error) {
-	return f()
-}
-
-func unusedProcessFactory(t *testing.T) processFactory {
-	t.Helper()
-	return func(context.Context, string, ...string) command {
-		t.Fatal("commandContext called unexpectedly")
-		return nil
 	}
 }
 
