@@ -3,6 +3,8 @@
 `tnnl`は、Amazon ECSの実行中タスクとコンテナを対話的に選び、ECS Execや
 ポートフォワードを開始するCLIです。
 
+ECS 環境の準備から試す場合は、[Terraform デモの作成、RDS への接続、後片付けの手順](docs/terraform-demo.md)を参照してください。
+
 ## Quickstart
 
 次のものを用意してください。
