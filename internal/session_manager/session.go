@@ -27,7 +27,7 @@ type Invocation struct {
 	Target   string
 }
 
-func (i Invocation) arguments(profile, endpoint string) ([]string, error) {
+func (i Invocation) arguments(endpoint string) ([]string, error) {
 	if strings.TrimSpace(i.Response.SessionID) == "" ||
 		strings.TrimSpace(i.Response.StreamURL) == "" ||
 		strings.TrimSpace(i.Response.TokenValue) == "" {
@@ -55,7 +55,7 @@ func (i Invocation) arguments(profile, endpoint string) ([]string, error) {
 		string(response),
 		i.Region,
 		"StartSession",
-		profile,
+		"", // An explicit profile overrides credentials from the inherited environment.
 		string(request),
 		endpoint,
 	}, nil
@@ -67,7 +67,6 @@ type Plugin interface {
 
 type Runner struct {
 	path     string
-	profile  string
 	endpoint string
 }
 
@@ -129,7 +128,6 @@ func preflight(ctx context.Context, deps dependencies) (*Runner, error) {
 
 	return &Runner{
 		path:     path,
-		profile:  firstEnvironment("AWS_PROFILE", "AWS_DEFAULT_PROFILE"),
 		endpoint: firstEnvironment("AWS_ENDPOINT_URL_SSM", "AWS_ENDPOINT_URL"),
 	}, nil
 }
@@ -144,7 +142,7 @@ func firstEnvironment(names ...string) string {
 }
 
 func (r *Runner) Run(ctx context.Context, invocation Invocation) error {
-	arguments, err := invocation.arguments(r.profile, r.endpoint)
+	arguments, err := invocation.arguments(r.endpoint)
 	if err != nil {
 		return err
 	}
