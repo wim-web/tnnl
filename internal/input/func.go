@@ -55,7 +55,7 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 		return fmt.Errorf("write input file %q: %w", path, err)
 	}
 
-	if existing != nil && existing.Mode().IsRegular() {
+	if existing != nil {
 		if err := file.Chmod(existing.Mode().Perm()); err != nil {
 			_ = file.Close()
 			return fmt.Errorf("preserve input file permissions %q: %w", path, err)
@@ -71,16 +71,21 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 	}
 
 	if force {
-		if err := os.Rename(file.Name(), path); err != nil {
-			return fmt.Errorf("replace input file %q: %w", path, err)
+		err = os.Rename(file.Name(), path)
+	} else {
+		err = renameTemplateNoReplace(file.Name(), path)
+		if errors.Is(err, errors.ErrUnsupported) {
+			// Older filesystems may support atomic hard links but not exclusive rename.
+			if err := os.Link(file.Name(), path); err != nil {
+				return fmt.Errorf("create input file %q: %w", path, err)
+			}
+			return nil
 		}
-		renamed = true
-		return nil
 	}
-	// Link claims the name only if it is still unused after Lstat.
-	if err := os.Link(file.Name(), path); err != nil {
-		return fmt.Errorf("create input file %q: %w", path, err)
+	if err != nil {
+		return fmt.Errorf("publish input file %q: %w", path, err)
 	}
+	renamed = true
 	return nil
 }
 
