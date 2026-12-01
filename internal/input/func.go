@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"unicode"
 )
@@ -18,17 +19,27 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 	}
 	jsonData = append(jsonData, '\n')
 
-	flags := os.O_CREATE | os.O_WRONLY
-	if force {
-		flags |= os.O_TRUNC
-	} else {
-		flags |= os.O_EXCL
+	existing, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect input file %q: %w", path, err)
 	}
-
-	file, err := os.OpenFile(path, flags, 0o600)
+	if existing != nil && !force {
+		return fmt.Errorf("create input file %q: %w", path, os.ErrExist)
+	}
+	dir, _ := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	file, err := os.CreateTemp(dir, ".tnnl-input-*")
 	if err != nil {
 		return fmt.Errorf("create input file %q: %w", path, err)
 	}
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = os.Remove(file.Name())
+		}
+	}()
 
 	written, err := file.Write(jsonData)
 	if err == nil && written != len(jsonData) {
@@ -39,6 +50,12 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 		return fmt.Errorf("write input file %q: %w", path, err)
 	}
 
+	if existing != nil && existing.Mode().IsRegular() {
+		if err := file.Chmod(existing.Mode().Perm()); err != nil {
+			_ = file.Close()
+			return fmt.Errorf("preserve input file permissions %q: %w", path, err)
+		}
+	}
 	if err := file.Sync(); err != nil {
 		_ = file.Close()
 		return fmt.Errorf("sync input file %q: %w", path, err)
@@ -48,6 +65,17 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 		return fmt.Errorf("close input file %q: %w", path, err)
 	}
 
+	if force {
+		if err := os.Rename(file.Name(), path); err != nil {
+			return fmt.Errorf("replace input file %q: %w", path, err)
+		}
+		renamed = true
+		return nil
+	}
+	// Link claims the name only if it is still unused after Lstat.
+	if err := os.Link(file.Name(), path); err != nil {
+		return fmt.Errorf("create input file %q: %w", path, err)
+	}
 	return nil
 }
 
