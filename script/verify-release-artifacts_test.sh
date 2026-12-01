@@ -18,8 +18,14 @@ trap 'rm -rf "$fixture_root"' EXIT
 dist="$fixture_root/dist"
 source_dir="$fixture_root/source"
 tool_dir="$fixture_root/tools"
-asset="tnnl_test_fixture.tar.gz"
-sidecar="release-notes.txt"
+host_os="$(GOTOOLCHAIN=local go env GOHOSTOS)"
+host_arch="$(GOTOOLCHAIN=local go env GOHOSTARCH)"
+asset="tnnl_${host_os}_${host_arch}.tar.gz"
+other_os=darwin
+if [[ "$host_os" == darwin ]]; then
+  other_os=linux
+fi
+other_asset="tnnl_${other_os}_amd64.tar.gz"
 tar_called="$fixture_root/tar-called"
 mkdir -p "$dist" "$source_dir" "$tool_dir"
 
@@ -38,50 +44,46 @@ fail() {
   exit 1
 }
 
-write_binary() {
-  local version="$1"
+cat >"$source_dir/main.go" <<'EOF'
+package main
 
-  {
-    printf '%s\n' '#!/bin/sh'
-    printf '%s\n' 'if [ "${1:-}" != "version" ]; then exit 64; fi'
-    printf "printf '%%s\\n' '%s'\n" "$version"
-  } >"$source_dir/tnnl"
-  chmod 0755 "$source_dir/tnnl"
+import "os"
+
+var version = "dev"
+
+func main() {
+	if len(os.Args) != 2 || os.Args[1] != "version" {
+		os.Exit(64)
+	}
+	os.Stdout.WriteString(version + "\n")
 }
+EOF
 
-package_asset() {
-  "$host_tar" -czf "$dist/$asset" -C "$source_dir" tnnl
+package_binary() {
+  local version="$1" os="${2:-$host_os}" arch="${3:-$host_arch}"
+  GO111MODULE=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+    go build -ldflags="-s -w -X main.version=$version" -o "$source_dir/tnnl" "$source_dir/main.go"
+  "$host_tar" -czf "$dist/tnnl_${os}_${arch}.tar.gz" -C "$source_dir" tnnl
 }
 
 write_checksums() {
   if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$dist" && sha256sum "$asset" "$sidecar" >checksums.txt)
+    (cd "$dist" && sha256sum *.tar.gz >checksums.txt)
   elif command -v shasum >/dev/null 2>&1; then
-    (cd "$dist" && shasum -a 256 "$asset" "$sidecar" >checksums.txt)
+    (cd "$dist" && shasum -a 256 *.tar.gz >checksums.txt)
   else
     fail "sha256sum or shasum is required to build the test fixture"
   fi
 }
 
-write_sidecar_checksum_only() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$dist" && sha256sum "$sidecar" >checksums.txt)
-  elif command -v shasum >/dev/null 2>&1; then
-    (cd "$dist" && shasum -a 256 "$sidecar" >checksums.txt)
-  else
-    fail "sha256sum or shasum is required to build the test fixture"
-  fi
-}
-
-write_corrupt_sidecar_checksum() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$dist" && sha256sum "$asset" >checksums.txt)
-  elif command -v shasum >/dev/null 2>&1; then
-    (cd "$dist" && shasum -a 256 "$asset" >checksums.txt)
-  else
-    fail "sha256sum or shasum is required to build the test fixture"
-  fi
-  printf '%064d  %s\n' 0 "$sidecar" >>"$dist/checksums.txt"
+package_release() {
+  local version="$1" os arch
+  for os in darwin linux; do
+    for arch in amd64 arm64; do
+      package_binary "$version" "$os" "$arch"
+    done
+  done
+  write_checksums
 }
 
 expect_success() {
@@ -113,49 +115,61 @@ expect_failure() {
   fi
 }
 
-write_binary "1.2.3"
-package_asset
-printf '%s\n' "release notes" >"$dist/$sidecar"
-write_checksums
+package_release "1.2.3"
+cp "$dist/checksums.txt" "$fixture_root/valid-checksums"
 
 expect_success "valid release" "v1.2.3" "$dist" "$asset"
 
 unlisted_asset="tnnl_unlisted.tar.gz"
 cp "$dist/$asset" "$dist/$unlisted_asset"
-expect_failure "unlisted publishable asset" "publishable release asset is not listed in checksum manifest" "v1.2.3" "$dist" "$asset"
+expect_failure "unlisted publishable asset" "unexpected release archive" "v1.2.3" "$dist" "$asset"
 rm -f "$dist/$unlisted_asset"
 
-write_binary "1.2.3-SNAPSHOT-deadbee"
-package_asset
-write_checksums
-expect_success "snapshot release" "--allow-snapshot" "v1.2.3-SNAPSHOT-deadbee" "$dist" "$asset"
+awk '{ rows[NR] = toupper($1) " *" $2 } END { for (i = NR; i > 0; i--) print rows[i] }' \
+  "$fixture_root/valid-checksums" >"$dist/checksums.txt"
+expect_success "unordered GNU binary checksum entries" "v1.2.3" "$dist" "$asset"
 
-write_binary "1.2.3"
-package_asset
-write_checksums
-
-write_sidecar_checksum_only
+awk -v asset="$asset" '$2 != asset' "$fixture_root/valid-checksums" >"$dist/checksums.txt"
 rm -f "$tar_called"
-expect_failure "asset missing from manifest" "release asset is not listed in checksum manifest" "v1.2.3" "$dist" "$asset"
+expect_failure "asset missing from manifest" "exactly one correct SHA-256" "v1.2.3" "$dist" "$asset"
 if [[ -e "$tar_called" ]]; then
   fail "asset missing from manifest: archive extraction ran without an asset checksum"
 fi
-write_checksums
 
-write_corrupt_sidecar_checksum
+awk -v asset="$other_asset" '$2 != asset' "$fixture_root/valid-checksums" >"$dist/checksums.txt"
+printf '%064d  %s\n' 0 "$other_asset" >>"$dist/checksums.txt"
 rm -f "$tar_called"
-expect_failure "corrupt checksum" "$sidecar" "v1.2.3" "$dist" "$asset"
+expect_failure "corrupt non-native checksum" "$other_asset" "v1.2.3" "$dist" "$asset"
 if [[ -e "$tar_called" ]]; then
   fail "corrupt checksum: archive extraction ran before the complete manifest passed"
 fi
-write_checksums
 
-write_binary "9.9.9"
-package_asset
-write_checksums
-expect_failure "wrong binary version" "release version mismatch: got 9.9.9, want 1.2.3" "v1.2.3" "$dist" "$asset"
+cp "$fixture_root/valid-checksums" "$dist/checksums.txt"
+awk -v asset="$other_asset" '$2 == asset' "$fixture_root/valid-checksums" >>"$dist/checksums.txt"
+expect_failure "duplicate checksum" "exactly one correct SHA-256" "v1.2.3" "$dist" "$asset"
 
-expect_failure "missing asset" "release asset not found" "v1.2.3" "$dist" "missing.tar.gz"
+mv "$dist/$other_asset" "$fixture_root/$other_asset"
+write_checksums
+expect_failure "missing platform and checksum" "release asset not found: $dist/$other_asset" "v1.2.3" "$dist" "$asset"
+
+cp "$dist/tnnl_${other_os}_arm64.tar.gz" "$dist/$other_asset"
+write_checksums
+expect_failure "wrong non-native CPU" "$other_asset: incompatible executable" "v1.2.3" "$dist" "$asset"
+
+cp "$dist/tnnl_${host_os}_amd64.tar.gz" "$dist/$other_asset"
+write_checksums
+expect_failure "wrong non-native format" "$other_asset: incompatible executable" "v1.2.3" "$dist" "$asset"
+
+"$host_tar" -czf "$dist/$other_asset" -C "$source_dir" main.go
+write_checksums
+expect_failure "missing non-native executable" "$other_asset must contain one executable tnnl" "v1.2.3" "$dist" "$asset"
+mv "$fixture_root/$other_asset" "$dist/$other_asset"
+
+package_binary "dev"
+write_checksums
+expect_failure "development version" "release version mismatch: got dev, want 1.2.3" "v1.2.3" "$dist" "$asset"
+
+expect_failure "unsupported asset" "unsupported release asset" "v1.2.3" "$dist" "missing.tar.gz"
 expect_failure "invalid tag" "invalid release tag" "1.2.3" "$dist" "$asset"
 
 empty_path="$fixture_root/empty-path"
@@ -170,5 +184,9 @@ fi
 if [[ "$no_checksum_output" != *"sha256sum or shasum is required"* ]]; then
   fail "missing checksum tool: output $no_checksum_output does not explain the requirement"
 fi
+
+package_release "1.2.3-SNAPSHOT-deadbee"
+expect_success "snapshot release" "--allow-snapshot" "v1.2.3-SNAPSHOT-deadbee" "$dist" "$asset"
+expect_failure "snapshot requires opt-in" "invalid release tag" "v1.2.3-SNAPSHOT-deadbee" "$dist" "$asset"
 
 echo "release artifact verifier fixture tests passed"
