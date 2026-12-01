@@ -25,6 +25,7 @@ const (
 	helperModeBlock       = "block"
 	helperModeMarkStart   = "mark-start"
 	helperModeVersion     = "version"
+	helperModeSlowVersion = "slow-version"
 	helperModePipeParent  = "pipe-parent"
 	helperModePipeChild   = "pipe-child"
 	helperChildStartedEnv = "SESSION_MANAGER_HELPER_CHILD_STARTED"
@@ -58,6 +59,9 @@ func runHelperProcess(mode string) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
+	case helperModeSlowVersion:
+		time.Sleep(1500 * time.Millisecond)
+		fallthrough
 	case helperModeVersion:
 		record := preflightProcessRecord{
 			Arguments:      os.Args[1:],
@@ -653,10 +657,14 @@ func runPreflightPipeParent() {
 func assertPreflightStopsAfterContext(t *testing.T, ctx context.Context, endContext, cancel func(), want error, resultLimit time.Duration) {
 	t.Helper()
 	fixture := installPreflightHelper(t, helperModePipeParent)
-	result := make(chan error, 1)
+	type preflightResult struct {
+		err      error
+		returned time.Time
+	}
+	result := make(chan preflightResult, 1)
 	go func() {
 		_, err := Preflight(ctx)
-		result <- err
+		result <- preflightResult{err, time.Now()}
 	}()
 	received := false
 	defer func() {
@@ -682,8 +690,12 @@ func assertPreflightStopsAfterContext(t *testing.T, ctx context.Context, endCont
 	// caller context ends; the holder stays alive until this test releases it.
 	endContext()
 	select {
-	case err := <-result:
+	case got := <-result:
 		received = true
+		if deadline, ok := ctx.Deadline(); ok && got.returned.Before(deadline) {
+			t.Fatal("Preflight returned while the caller deadline was still pending")
+		}
+		err := got.err
 		if !errors.Is(err, want) {
 			t.Fatalf("Preflight() error = %v, want %v", err, want)
 		}
