@@ -11,8 +11,11 @@ const runningStatus = "RUNNING"
 
 // EligibleContainers returns the containers ready for ECS Exec or port forwarding.
 func EligibleContainers(task types.Task) []types.Container {
+	// A stop request can change DesiredStatus while LastStatus is still RUNNING.
+	desiredStatus := aws.ToString(task.DesiredStatus)
 	if !task.EnableExecuteCommand ||
 		aws.ToString(task.LastStatus) != runningStatus ||
+		(desiredStatus != "" && desiredStatus != runningStatus) ||
 		strings.TrimSpace(aws.ToString(task.TaskArn)) == "" {
 		return nil
 	}
