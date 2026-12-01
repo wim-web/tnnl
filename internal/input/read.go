@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 
 	"golang.org/x/sys/unix"
 )
@@ -96,22 +95,4 @@ func (r *streamReader) Read(p []byte) (int, error) {
 			return 0, err
 		}
 	}
-}
-
-func (r streamReader) wait() error {
-	if runtime.GOOS == "darwin" {
-		// Darwin's poll/kqueue misses EOF when the last named FIFO writer closes.
-		nfd := max(r.fd, r.wake) + 1
-		if nfd > unix.FD_SETSIZE {
-			return fmt.Errorf("input stream descriptor exceeds select limit %d", unix.FD_SETSIZE)
-		}
-		var fds unix.FdSet
-		fds.Set(r.fd)
-		fds.Set(r.wake)
-		_, err := unix.Select(nfd, &fds, nil, nil, nil)
-		return err
-	}
-	fds := []unix.PollFd{{Fd: int32(r.fd), Events: unix.POLLIN}, {Fd: int32(r.wake), Events: unix.POLLIN}}
-	_, err := unix.Poll(fds, -1)
-	return err
 }
