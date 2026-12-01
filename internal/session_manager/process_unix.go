@@ -19,7 +19,7 @@ import (
 
 type terminalSessionsKey struct{}
 
-// NotifyContext handles CLI interrupts until a foreground plugin owns the terminal.
+// NotifyContext lets an active foreground plugin handle terminal interrupts.
 // SIGTERM and cancellation by the caller apply throughout the session.
 func NotifyContext(parent context.Context) (context.Context, context.CancelFunc) {
 	ctx, stopTerm := signal.NotifyContext(parent, syscall.SIGTERM)
@@ -33,7 +33,8 @@ func NotifyContext(parent context.Context) (context.Context, context.CancelFunc)
 			case <-ctx.Done():
 				return
 			case sig := <-interrupt:
-				if sessions.Load() == 0 {
+				// A terminal SIGINT reaches the plugin while our group is in the foreground.
+				if sessions.Load() == 0 || !inForegroundProcessGroup() {
 					cancel(fmt.Errorf("signal: %s", sig))
 					return
 				}
@@ -45,6 +46,27 @@ func NotifyContext(parent context.Context) (context.Context, context.CancelFunc)
 		stopTerm()
 		cancel(nil)
 	}
+}
+
+func inForegroundProcessGroup() bool {
+	if term.IsTerminal(os.Stdin.Fd()) && ownsTerminal(os.Stdin) {
+		return true
+	}
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return false
+	}
+	defer tty.Close()
+	return ownsTerminal(tty)
+}
+
+func ownsTerminal(tty *os.File) bool {
+	foreground, err := unix.IoctlGetInt(int(tty.Fd()), unix.TIOCGPGRP)
+	if err != nil {
+		return foregroundOnDevTTY(tty)
+	}
+	group, err := unix.Getpgid(0)
+	return err == nil && foreground > 0 && foreground == group
 }
 
 func preparePluginProcess(ctx context.Context, cmd *exec.Cmd, stdin *os.File) (func() error, error) {
@@ -63,32 +85,30 @@ func preparePluginProcess(ctx context.Context, cmd *exec.Cmd, stdin *os.File) (f
 		closeTTY = tty.Close
 	}
 	fd := tty.Fd()
-	foreground, _ := unix.IoctlGetInt(int(fd), unix.TIOCGPGRP)
-	group, err := unix.Getpgid(0)
-	if foreground > 0 && (err != nil || foreground != group) {
-		// A background job must not change the foreground job's terminal.
-		return closeTTY, nil
+	var saved *term.State
+	if ownsTerminal(tty) {
+		var err error
+		saved, err = term.GetState(fd)
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("save plugin terminal settings: %w", err), closeTTY())
+		}
 	}
-	saved, err := term.GetState(fd)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("save plugin terminal settings: %w", err), closeTTY())
-	}
-	// The terminal sends SIGINT to the whole foreground job. An opened /dev/tty
-	// identifies the controlling terminal even when the group ioctl is unavailable.
 	sessions, _ := ctx.Value(terminalSessionsKey{}).(*atomic.Int32)
-	pluginOwnsInterrupt := sessions != nil && (foreground > 0 || tty != stdin)
-	if pluginOwnsInterrupt {
+	if sessions != nil {
 		sessions.Add(1)
 	}
 	return func() error {
 		defer closeTTY()
-		if pluginOwnsInterrupt {
+		if sessions != nil {
 			defer sessions.Add(-1)
 		}
-		if cmd.Process == nil {
+		if saved == nil || cmd.Process == nil {
 			return nil
 		}
 		if current, err := term.GetState(fd); err == nil && *current == *saved {
+			return nil
+		}
+		if !ownsTerminal(tty) {
 			return nil
 		}
 		if err := term.Restore(fd, saved); err != nil {

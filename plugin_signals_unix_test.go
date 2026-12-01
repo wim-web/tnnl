@@ -50,7 +50,10 @@ func TestInteractivePluginSignals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"interrupt", "raw", "terminate", "force", "redirected", "background", "before-plugin"} {
+	for _, mode := range []string{
+		"interrupt", "raw", "terminate", "force", "before-plugin", "background",
+		"redirected", "background-redirected", "lose-foreground", "gain-foreground",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			driver := exec.CommandContext(t.Context(), python, "-I", "testdata/plugin_signals.py", binary, mode, t.TempDir())
 			driver.Env = []string{"PATH=" + filepath.Dir(python) + ":/usr/bin:/bin", "GORACE=atexit_sleep_ms=0"}
