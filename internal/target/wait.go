@@ -75,11 +75,8 @@ func (r *Resolver) WaitForEligibleTasks(
 
 		tasks, err := r.EligibleTasks(waitCtx, cluster, service)
 		if err != nil {
-			if parentErr := ctx.Err(); parentErr != nil {
-				return nil, fmt.Errorf("wait for eligible ECS task: %w", parentErr)
-			}
-			if maxWait > 0 && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
-				return nil, noEligibleTasksError(cluster, service, maxWait)
+			if waitErr := waitCtx.Err(); waitErr != nil && !errors.Is(err, waitErr) {
+				return nil, errors.Join(err, waitErr)
 			}
 			return nil, err
 		}
