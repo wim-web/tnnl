@@ -1,7 +1,12 @@
 # 現在のリージョンを取得
 data "aws_region" "current" {}
 
-# 現在のアベイラビリティゾーンを取得
+# 現在のリージョンで利用可能な通常のアベイラビリティゾーンを取得
 data "aws_availability_zones" "available" {
   state = "available"
+
+  filter {
+    name   = "zone-type"
+    values = ["availability-zone"]
+  }
 }
