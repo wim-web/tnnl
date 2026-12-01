@@ -158,7 +158,8 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, latestURL stri
 	if client == nil {
 		return release{}, fmt.Errorf("fetch latest release: HTTP client is nil")
 	}
-	if _, err := parsePublicHTTPURL(latestURL, "latest release URL"); err != nil {
+	latestEndpoint, err := parsePublicHTTPURL(latestURL, "latest release URL")
+	if err != nil {
 		return release{}, err
 	}
 
@@ -191,7 +192,7 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, latestURL stri
 		return release{}, fmt.Errorf("failed to fetch latest release redirect: status=%d body=%s", res.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	latest, err := releaseFromLatestLocation(res.Header.Get("Location"))
+	latest, err := releaseFromLatestLocation(latestEndpoint, res.Header.Get("Location"))
 	if err != nil {
 		return release{}, fmt.Errorf("parse latest release redirect: %w", err)
 	}
@@ -199,7 +200,7 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, latestURL stri
 	return latest, nil
 }
 
-func releaseFromLatestLocation(location string) (release, error) {
+func releaseFromLatestLocation(latestEndpoint *url.URL, location string) (release, error) {
 	if location == "" {
 		return release{}, fmt.Errorf("latest release redirect location is empty")
 	}
@@ -209,14 +210,12 @@ func releaseFromLatestLocation(location string) (release, error) {
 		return release{}, err
 	}
 
-	const marker = "/releases/tag/"
-	escapedPath := redirectURL.EscapedPath()
-	idx := strings.Index(escapedPath, marker)
-	if idx < 0 {
-		return release{}, fmt.Errorf("latest release redirect location does not contain release tag: %s", location)
+	tagBase := latestEndpoint.ResolveReference(&url.URL{Path: "tag/"})
+	escapedTagName, ok := strings.CutPrefix(redirectURL.EscapedPath(), tagBase.EscapedPath())
+	if !ok || redirectURL.Scheme != tagBase.Scheme || !strings.EqualFold(redirectURL.Host, tagBase.Host) {
+		return release{}, fmt.Errorf("latest release redirect must be under %s", tagBase)
 	}
 
-	escapedTagName := escapedPath[idx+len(marker):]
 	if escapedTagName == "" {
 		return release{}, fmt.Errorf("latest release tag is empty")
 	}
@@ -227,21 +226,16 @@ func releaseFromLatestLocation(location string) (release, error) {
 	if err != nil {
 		return release{}, fmt.Errorf("unescape latest release tag: %w", err)
 	}
-	if tagName == "" {
-		return release{}, fmt.Errorf("latest release tag is empty")
+	for segment := range strings.SplitSeq(tagName, "/") {
+		if segment == "." || segment == ".." {
+			return release{}, fmt.Errorf("latest release tag contains a dot path segment")
+		}
 	}
 
-	escapedDownloadPath := escapedPath[:idx] + "/releases/download/" + url.PathEscape(tagName)
-	downloadPath, err := url.PathUnescape(escapedDownloadPath)
-	if err != nil {
-		return release{}, fmt.Errorf("unescape release download path: %w", err)
-	}
-	downloadURL := &url.URL{
-		Scheme:  strings.ToLower(redirectURL.Scheme),
-		Host:    redirectURL.Host,
-		Path:    downloadPath,
-		RawPath: escapedDownloadPath,
-	}
+	downloadURL := latestEndpoint.ResolveReference(&url.URL{
+		Path:    "download/" + tagName,
+		RawPath: "download/" + url.PathEscape(tagName),
+	})
 
 	return release{TagName: tagName, DownloadBaseURL: downloadURL.String()}, nil
 }

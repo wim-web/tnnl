@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,9 +51,10 @@ func assertHelpContains(t *testing.T, command *cobra.Command, values ...string) 
 }
 
 func TestFetchLatestReleaseUsesInjectedClientWithoutAuthorization(t *testing.T) {
+	const repoURL = "http://127.0.0.1:8080/proxy"
 	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			if got, want := req.URL.String(), "https://example.test/proxy/releases/latest"; got != want {
+			if got, want := req.URL.String(), repoURL+"/releases/latest"; got != want {
 				t.Fatalf("request URL = %q, want %q", got, want)
 			}
 			if got := req.Header.Get("Authorization"); got != "" {
@@ -63,20 +65,20 @@ func TestFetchLatestReleaseUsesInjectedClientWithoutAuthorization(t *testing.T) 
 				StatusCode: http.StatusFound,
 				Body:       http.NoBody,
 				Header: http.Header{
-					"Location": []string{"https://downloads.example.test/proxy/releases/tag/v1.2.3?ignored=1#ignored"},
+					"Location": []string{repoURL + "/releases/tag/v1.2.3?ignored=1#ignored"},
 				},
 			}, nil
 		}),
 	}
 
-	got, err := fetchLatestRelease(context.Background(), client, "https://example.test/proxy/releases/latest")
+	got, err := fetchLatestRelease(context.Background(), client, repoURL+"/releases/latest")
 	if err != nil {
 		t.Fatalf("fetchLatestRelease() error = %v", err)
 	}
 	if want := "v1.2.3"; got.TagName != want {
 		t.Fatalf("fetchLatestRelease().TagName = %q, want %q", got.TagName, want)
 	}
-	if got, want := got.DownloadBaseURL, "https://downloads.example.test/proxy/releases/download/v1.2.3"; got != want {
+	if got, want := got.DownloadBaseURL, repoURL+"/releases/download/v1.2.3"; got != want {
 		t.Fatalf("fetchLatestRelease().DownloadBaseURL = %q, want %q", got, want)
 	}
 }
@@ -135,7 +137,11 @@ func TestFetchLatestReleasePreservesCallerCancellation(t *testing.T) {
 }
 
 func TestReleaseFromLatestLocation(t *testing.T) {
-	got, err := releaseFromLatestLocation("https://example.test/proxy%2Ftenant/releases/tag/v1%2Frc%252F1?ignored=1#ignored")
+	latestEndpoint, err := url.Parse("https://example.test/proxy%2Ftenant/releases/latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := releaseFromLatestLocation(latestEndpoint, "https://example.test/proxy%2Ftenant/releases/tag/v1%2Frc%252F1?ignored=1#ignored")
 	if err != nil {
 		t.Fatalf("releaseFromLatestLocation() error = %v", err)
 	}
@@ -146,16 +152,17 @@ func TestReleaseFromLatestLocation(t *testing.T) {
 		t.Fatalf("DownloadBaseURL = %q, want %q", got, want)
 	}
 
-	got, err = releaseFromLatestLocation("HTTPS://example.test/releases/tag/v1.2.3")
+	got, err = releaseFromLatestLocation(latestEndpoint, "HTTPS://example.test/proxy%2Ftenant/releases/tag/v1.2.3")
 	if err != nil {
 		t.Fatalf("releaseFromLatestLocation() uppercase scheme error = %v", err)
 	}
-	if got, want := got.DownloadBaseURL, "https://example.test/releases/download/v1.2.3"; got != want {
+	if got, want := got.DownloadBaseURL, "https://example.test/proxy%2Ftenant/releases/download/v1.2.3"; got != want {
 		t.Fatalf("uppercase scheme DownloadBaseURL = %q, want %q", got, want)
 	}
 }
 
 func TestReleaseFromLatestLocationRejectsUnsafeOrAmbiguousURL(t *testing.T) {
+	latestEndpoint := &url.URL{Scheme: "https", Host: "example.test", Path: "/releases/latest"}
 	for _, location := range []string{
 		"",
 		"/releases/tag/v1.2.3",
@@ -170,7 +177,7 @@ func TestReleaseFromLatestLocationRejectsUnsafeOrAmbiguousURL(t *testing.T) {
 		"https://example.test/releases/tag/%zz",
 	} {
 		t.Run(location, func(t *testing.T) {
-			if _, err := releaseFromLatestLocation(location); err == nil {
+			if _, err := releaseFromLatestLocation(latestEndpoint, location); err == nil {
 				t.Fatalf("releaseFromLatestLocation(%q) error = nil", location)
 			}
 		})
