@@ -54,6 +54,9 @@ func StartPortForwardSession(
 		Target:       aws.String(portTarget.SSMTarget),
 		DocumentName: aws.String(string(doc)),
 		Parameters:   params,
+	}, func(o *ssm.Options) {
+		o.APIOptions = append(o.APIOptions, classifySessionCreationError)
+		o.Retryer = sessionCreationRetryer{o.Retryer}
 	})
 	if err != nil {
 		return RemoteSession{}, fmt.Errorf("StartSession for target %q: %w", portTarget.SSMTarget, err)

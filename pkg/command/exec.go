@@ -41,6 +41,9 @@ func StartExecSession(
 		Container:   aws.String(execTarget.ContainerName),
 		Command:     aws.String(command),
 		Interactive: true,
+	}, func(o *ecs.Options) {
+		o.APIOptions = append(o.APIOptions, classifySessionCreationError)
+		o.Retryer = sessionCreationRetryer{o.Retryer}
 	})
 	if err != nil {
 		return RemoteSession{}, fmt.Errorf(
