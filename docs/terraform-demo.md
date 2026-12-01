@@ -19,6 +19,8 @@ Terraform は ECS タスク用のロールを作成します。手元で AWS を
 
 ## デモ環境を作る
 
+すでに MySQL 8.0 のデモを運用している場合は、先に[既存 DB を 8.4 に更新する手順](../terraform/rds-mysql-upgrade.md)を確認してください。
+
 `dev` を検証用の AWS プロファイル名に置き換えます。Terraform が表示する作成計画を確認して `yes` を入力してください。
 
 ~~~bash

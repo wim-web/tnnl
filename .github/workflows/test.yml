@@ -42,6 +42,20 @@ jobs:
       - name: Download Go modules
         run: go mod download
 
+      - name: Build with the minimum Go version
+        run: |
+          minimum_go=$(go list -m -f '{{.GoVersion}}')
+          if ! grep -Fq "Go $minimum_go 以降" README.md; then
+            echo "Update the source installation requirement in README.md to Go $minimum_go." >&2
+            exit 1
+          fi
+          if [[ $minimum_go =~ ^[0-9]+\.[0-9]+$ ]]; then
+            minimum_go+=.0
+          fi
+          GOROOT=$(env -u GOROOT GOTOOLCHAIN="go$minimum_go" go env GOROOT)
+          export GOROOT GOTOOLCHAIN=local
+          "$GOROOT/bin/go" build -trimpath -o "$RUNNER_TEMP/tnnl-min" .
+
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l .) || exit "$?"
