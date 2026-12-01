@@ -130,11 +130,12 @@ func TestInvocationArgumentsMatchAWSCLIContract(t *testing.T) {
 			StreamURL:  "wss://example",
 			TokenValue: "token",
 		},
-		Region: "ap-northeast-1",
-		Target: "ecs:cluster_task_runtime",
+		Region:          "ap-northeast-1",
+		Target:          "ecs:cluster_task_runtime",
+		SSMBaseEndpoint: "https://ssm.example",
 	}
 
-	got, err := invocation.arguments("https://ssm.example")
+	got, err := invocation.arguments()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestInvocationArgumentsMatchAWSCLIContract(t *testing.T) {
 }
 
 func TestInvocationArgumentsAllowEmptyProfileAndEndpoint(t *testing.T) {
-	got, err := validInvocation().arguments("")
+	got, err := validInvocation().arguments()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +202,7 @@ func TestInvocationArgumentsRejectBlankRequiredFields(t *testing.T) {
 			invocation := validInvocation()
 			tt.mutate(&invocation, tt.value)
 
-			arguments, err := invocation.arguments("endpoint")
+			arguments, err := invocation.arguments()
 			if err == nil {
 				t.Fatalf("arguments() = %#v, want error", arguments)
 			}
@@ -296,21 +297,18 @@ func TestPreflightSuccessUsesExactVersionCommandAndEnvironment(t *testing.T) {
 		defaultProfile string
 		ssmEndpoint    string
 		globalEndpoint string
-		wantEndpoint   string
 	}{
 		{
-			name:           "service-specific values win",
+			name:           "primary and fallback values are inherited",
 			profile:        "primary-profile",
 			defaultProfile: "fallback-profile",
 			ssmEndpoint:    "https://ssm.example",
 			globalEndpoint: "https://global.example",
-			wantEndpoint:   "https://ssm.example",
 		},
 		{
-			name:           "fallback values are used",
+			name:           "fallback values are inherited",
 			defaultProfile: "fallback-profile",
 			globalEndpoint: "https://global.example",
-			wantEndpoint:   "https://global.example",
 		},
 		{name: "unset values stay empty"},
 	}
@@ -331,8 +329,8 @@ func TestPreflightSuccessUsesExactVersionCommandAndEnvironment(t *testing.T) {
 			if !ok {
 				t.Fatalf("Preflight() plugin = %T, want *Runner", plugin)
 			}
-			if runner.path != fixture.path || runner.endpoint != tt.wantEndpoint {
-				t.Fatalf("runner = %#v, want path=%q endpoint=%q", runner, fixture.path, tt.wantEndpoint)
+			if runner.path != fixture.path {
+				t.Fatalf("runner.path = %q, want %q", runner.path, fixture.path)
 			}
 			encoded, err := os.ReadFile(fixture.arguments)
 			if err != nil {
@@ -393,7 +391,8 @@ func TestRunnerRunPassesSixArgumentsAndAssignsStreams(t *testing.T) {
 	})
 
 	invocation := validInvocation()
-	runner := &Runner{path: executable, endpoint: "https://ssm.example"}
+	invocation.SSMBaseEndpoint = "https://ssm.example"
+	runner := &Runner{path: executable}
 	if err := runner.Run(context.Background(), invocation); err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +405,7 @@ func TestRunnerRunPassesSixArgumentsAndAssignsStreams(t *testing.T) {
 	if err := json.Unmarshal(argumentJSON, &gotArguments); err != nil {
 		t.Fatal(err)
 	}
-	wantArguments, err := invocation.arguments(runner.endpoint)
+	wantArguments, err := invocation.arguments()
 	if err != nil {
 		t.Fatal(err)
 	}

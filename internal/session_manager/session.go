@@ -25,9 +25,11 @@ type Invocation struct {
 	Response SessionResponse
 	Region   string
 	Target   string
+	// An empty base endpoint lets the plugin's SDK resolve regional, FIPS and dual-stack endpoints.
+	SSMBaseEndpoint string
 }
 
-func (i Invocation) arguments(endpoint string) ([]string, error) {
+func (i Invocation) arguments() ([]string, error) {
 	if strings.TrimSpace(i.Response.SessionID) == "" ||
 		strings.TrimSpace(i.Response.StreamURL) == "" ||
 		strings.TrimSpace(i.Response.TokenValue) == "" {
@@ -55,9 +57,9 @@ func (i Invocation) arguments(endpoint string) ([]string, error) {
 		string(response),
 		i.Region,
 		"StartSession",
-		"", // An explicit profile overrides credentials from the inherited environment.
+		"", // Let the plugin inherit the same credential chain as the parent.
 		string(request),
-		endpoint,
+		i.SSMBaseEndpoint,
 	}, nil
 }
 
@@ -66,8 +68,7 @@ type Plugin interface {
 }
 
 type Runner struct {
-	path     string
-	endpoint string
+	path string
 }
 
 type command interface {
@@ -126,23 +127,11 @@ func preflight(ctx context.Context, deps dependencies) (*Runner, error) {
 		return nil, fmt.Errorf("%s --version returned empty output", CommandName)
 	}
 
-	return &Runner{
-		path:     path,
-		endpoint: firstEnvironment("AWS_ENDPOINT_URL_SSM", "AWS_ENDPOINT_URL"),
-	}, nil
-}
-
-func firstEnvironment(names ...string) string {
-	for _, name := range names {
-		if value := os.Getenv(name); value != "" {
-			return value
-		}
-	}
-	return ""
+	return &Runner{path: path}, nil
 }
 
 func (r *Runner) Run(ctx context.Context, invocation Invocation) error {
-	arguments, err := invocation.arguments(r.endpoint)
+	arguments, err := invocation.arguments()
 	if err != nil {
 		return err
 	}

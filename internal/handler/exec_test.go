@@ -125,6 +125,8 @@ type handlerSSM struct {
 	onTerminate    func(context.Context)
 }
 
+func (*handlerSSM) Options() ssm.Options { return ssm.Options{} }
+
 func (f *handlerSSM) StartSession(ctx context.Context, in *ssm.StartSessionInput, _ ...func(*ssm.Options)) (*ssm.StartSessionOutput, error) {
 	f.startCalls++
 	f.startCtx = ctx

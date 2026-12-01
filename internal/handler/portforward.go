@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/wim-web/tnnl/internal/input"
 	"github.com/wim-web/tnnl/internal/target"
 	"github.com/wim-web/tnnl/internal/view"
@@ -96,6 +97,7 @@ func portforwardHandler(
 		return err
 	}
 
+	remote.Invocation.SSMBaseEndpoint = aws.ToString(ssmClient.Options().BaseEndpoint)
 	return remote.Run(ctx, plugin)
 }
 

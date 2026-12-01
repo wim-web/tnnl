@@ -22,6 +22,7 @@ type ecsAPI interface {
 
 type ssmAPI interface {
 	command.SessionAPI
+	Options() ssm.Options
 }
 
 type dependencies struct {
