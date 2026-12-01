@@ -4,10 +4,11 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 work=$(mktemp -d "${TMPDIR:-/tmp}/tnnl-inventory-test.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/repo"/{docs,script,other}
+mkdir -p "$work/repo"/{docs,script,other,terraform/tests,.github/workflows}
 cd "$work/repo"
 git init -q
 cp "$root"/script/test-inventory.{go,sh} script/
+: >script/extra_test.sh
 cat >go.mod <<'EOF'
 module example.org/inventory
 
@@ -51,6 +52,9 @@ import "testing"
 func TestNames(t *testing.T) {}
 EOF
 printf '%s\n' same old >cases.txt
+printf '%s\n' '  def test_release_assets' >script/release_test.rb
+printf '%s\n' 'run "demo_plan" {' '}' >terraform/tests/demo.tftest.hcl
+printf '%s\n' '      - name: Launch archive' >.github/workflows/release.yml
 printf '%s\n' '{"previous_run":"FAIL","mutation":"detected"}' >docs/test-audit-evidence.json
 cp docs/test-audit-evidence.json "$work/evidence.json"
 
@@ -61,6 +65,11 @@ grep -Fx 'go-case,.,,TestNames/same' "$inventory"
 grep -Fx 'go-case,other,,TestNames/same' "$inventory"
 grep -Fx 'go-declaration,names_test.go,9,TestNames' "$inventory"
 grep -Fx 'go-declaration,other/names_test.go,5,TestNames' "$inventory"
+grep -Fx 'shell-suite,script/extra_test.sh,,extra_test.sh' "$inventory"
+grep -Fx 'sha256,script/extra_test.sh,,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' "$inventory"
+grep -Fx 'ruby-case,script/release_test.rb,1,test_release_assets' "$inventory"
+grep -Fx 'terraform-case,terraform/tests/demo.tftest.hcl,1,demo_plan' "$inventory"
+grep -Fx 'ci-step,.github/workflows/release.yml,1,Launch archive' "$inventory"
 if grep -q '^go-declaration,other/inactive_test.go,' "$inventory"; then
   echo "inventory attributed a case to an inactive Go file" >&2
   exit 1
@@ -87,7 +96,9 @@ expect_diff '-go-case,.,,TestNames/old'
 printf '\n' >other/moved_test.go
 cat other/names_test.go >>other/moved_test.go
 rm other/names_test.go
+printf '%s\n' 'expect_success() { true; }' 'expect_success "smoke"' >script/extra_test.sh
 expect_diff '+go-declaration,other/moved_test.go,6,TestNames'
+grep -Fx '+shell-case,script/extra_test.sh,2,smoke' "$work/diff"
 grep -Eq '^\+sha256,other/moved_test\.go,,[0-9a-f]{64}$' "$work/diff"
 grep -Eq '^-sha256,other/names_test\.go,,[0-9a-f]{64}$' "$work/diff"
 

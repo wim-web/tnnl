@@ -70,9 +70,11 @@ jobs:
         run: go vet ./...
 
       - name: Test with race detector
+        env:
+          RELEASE_TEST_SHA: ${{ inputs.sha }}
         run: |
           # Manual release recovery can check out a tag older than the inventory.
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ! -e script/test-inventory.sh && ! -e docs/test-inventory.csv ]]; then
+          if [[ -n "$RELEASE_TEST_SHA" && ! -e script/test-inventory.sh && ! -e docs/test-inventory.csv ]]; then
             go test -race -count=1 ./...
           else
             bash script/test-inventory.sh --check

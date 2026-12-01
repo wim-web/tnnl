@@ -95,9 +95,42 @@ func goCases(input io.Reader, dirs map[string]string) ([]row, map[testFunction]b
 }
 
 var (
-	shellCase = regexp.MustCompile(`^\s*expect_(?:success|failure)\s+("[^"$\\\x60]+"|'[^']+')(?:\s|$)`)
-	stepName  = regexp.MustCompile(`^\s*- name:\s+(.+)$`)
+	shellCase     = regexp.MustCompile(`^\s*expect_(?:success|failure)\s+("[^"$\\\x60]+"|'[^']+')(?:\s|$)`)
+	rubyCase      = regexp.MustCompile(`^\s*def (test_[A-Za-z0-9_]+)\b`)
+	terraformCase = regexp.MustCompile(`^\s*run\s+"([^"]+)"\s*\{`)
+	stepName      = regexp.MustCompile(`^\s*- name:\s+(.+)$`)
 )
+
+func suiteCases(path string, src []byte) []row {
+	var pattern *regexp.Regexp
+	var kind, suite string
+	switch {
+	case strings.HasSuffix(path, "_test.sh"):
+		pattern, kind, suite = shellCase, "shell-case", "shell-suite"
+	case strings.HasSuffix(path, "_test.rb"):
+		pattern, kind, suite = rubyCase, "ruby-case", "ruby-suite"
+	case strings.HasSuffix(path, ".tftest.hcl"):
+		pattern, kind, suite = terraformCase, "terraform-case", "terraform-suite"
+	case strings.HasPrefix(path, ".github/workflows/"):
+		pattern, kind = stepName, "ci-step"
+	default:
+		return nil
+	}
+	var rows []row
+	if suite != "" {
+		rows = append(rows, row{suite, path, 0, filepath.Base(path)})
+	}
+	for i, line := range bytes.Split(src, []byte("\n")) {
+		if match := pattern.FindSubmatch(line); match != nil {
+			name := string(match[1])
+			if kind == "shell-case" {
+				name = name[1 : len(name)-1]
+			}
+			rows = append(rows, row{kind, path, i + 1, name})
+		}
+	}
+	return rows
+}
 
 func inventory() ([]row, error) {
 	dirs, testFiles, err := goTestFiles()
@@ -109,7 +142,8 @@ func inventory() ([]row, error) {
 		return nil, err
 	}
 	cmd := exec.Command("git", "ls-files", "--cached", "--others", "--exclude-standard",
-		"-z", "--", "*.go", "script/*.sh", ".github/workflows/test.yml")
+		"-z", "--", "*.go", "script/*.sh", "script/*.rb", ".github/workflows/*.yml",
+		"terraform/*.tf", "terraform/tests/*.tftest.hcl")
 	cmd.Stderr = os.Stderr
 	files, err := cmd.Output()
 	if err != nil {
@@ -127,8 +161,7 @@ func inventory() ([]row, error) {
 			return nil, err
 		}
 		rows = append(rows, row{"sha256", path, 0, fmt.Sprintf("%x", sha256.Sum256(src))})
-		switch {
-		case testFiles[path]:
+		if testFiles[path] {
 			fset := token.NewFileSet()
 			file, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 			if err != nil {
@@ -145,22 +178,8 @@ func inventory() ([]row, error) {
 					functions[key] = true
 				}
 			}
-		case strings.HasSuffix(path, "_test.sh"), path == ".github/workflows/test.yml":
-			pattern, kind := shellCase, "shell-case"
-			if path == ".github/workflows/test.yml" {
-				pattern, kind = stepName, "ci-step"
-			} else {
-				rows = append(rows, row{"shell-suite", path, 0, filepath.Base(path)})
-			}
-			for i, line := range bytes.Split(src, []byte("\n")) {
-				if match := pattern.FindSubmatch(line); match != nil {
-					name := string(match[1])
-					if kind == "shell-case" {
-						name = name[1 : len(name)-1]
-					}
-					rows = append(rows, row{kind, path, i + 1, name})
-				}
-			}
+		} else {
+			rows = append(rows, suiteCases(path, src)...)
 		}
 	}
 	for fn, found := range functions {

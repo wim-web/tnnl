@@ -9,8 +9,9 @@
 
 Goテストは初回170関数/383ケース → 前回整理後163/371 → **現行164関数/393ケース**。今回追加のTest関数は実path resolverの1件（T173）。他の7項目は既存テストとfixtureを強化した。
 
-- [現行全件台帳](test-audit-ledger.md): 28ファイル・164関数、全ケース、対応状態、削除/統合の履歴。
-- [全ケースCSV](test-audit-cases.csv): Go 393＋シェル9＋既存CI assertion 1＝403行。
+- [現在のテスト一覧](test-inventory.csv)は CI で照合する。更新方法は「保証範囲と今後の更新」に記載した。
+- [監査時点の全件台帳](test-audit-ledger.md): 28ファイル・164関数、全ケース、対応状態、削除/統合の履歴。
+- [監査時点のケースCSV](test-audit-cases.csv): Go 393＋シェル9＋既存CI assertion 1＝403行。
 - [検証証拠JSON](test-audit-evidence.json): 本番修正前の再現、修正後の検証、変異結果、初回失敗と再実行、source hash。
 
 ## 今回のQ06〜Q13対応
@@ -96,15 +97,17 @@ bash script/test-inventory.sh --write
 bash script/test-inventory.sh --check
 ```
 
-両コマンドは `go test -race -count=1 -json ./...` を実行する。ケースはOSやビルドタグで変わるため、CIと同じ条件で生成したCSVの差分を変更に含める。
+両コマンドは `go test -race -count=1 -json ./...` を実行する。コミットする CSV は CI と同じ Linux 環境で生成する。OS 固有のビルドタグがあると、macOS で実行したときのケース名は異なる。
 
 | 行種別 | 記録する内容 |
 | --- | --- |
 | `go-case` | パッケージごとの実行時の名前。親テスト、サブテスト、skipを含む。 |
 | `go-declaration` | ケース名の先頭にある関数の宣言ファイルと行番号。ディレクトリと関数名で対応付け、同名の宣言があれば各位置を記録する。 |
 | `shell-suite` / `shell-case` | `script` 配下の `*_test.sh` と、`expect_success`・`expect_failure` に引用符付きリテラルで名前を渡した行。 |
-| `ci-step` | `.github/workflows/test.yml` 内の `- name:` 行。 |
-| `sha256` | Goソース、`script` 配下のシェルスクリプト、テストワークフローの作業ツリー上のハッシュ。Gitで追跡中のファイルと、無視されていない新規ファイルが対象。 |
+| `ruby-suite` / `ruby-case` | `script/*_test.rb` と、その中の `test_` メソッド。手続き型の検証はファイル単位で記録する。 |
+| `terraform-suite` / `terraform-case` | `terraform/tests/*.tftest.hcl` と、その中の `run` ブロック。 |
+| `ci-step` | GitHub Actions ワークフロー内の `- name:` 行。 |
+| `sha256` | Go ソース、`script` のシェル・Ruby スクリプト、ワークフロー、Terraform の構成とテストの SHA-256。Git で追跡中のファイルと、無視されていない新規ファイルが対象。 |
 
 ## マージ前検証
 

@@ -9,14 +9,20 @@ fi
 
 cd "$(git rev-parse --show-toplevel)"
 inventory=docs/test-inventory.csv
-work=$(mktemp -d docs/.test-inventory.XXXXXXXX)
-trap 'rm -rf "$work"' EXIT
-
-if ! go test -race -count=1 -json ./... >"$work/go-test.json"; then
-  cat "$work/go-test.json" >&2
+events=$(mktemp "${TMPDIR:-/tmp}/tnnl-test-events.XXXXXXXX")
+trap 'rm -f "$events"' EXIT
+if ! go test -race -count=1 -json ./... >"$events"; then
+  cat "$events" >&2
   exit 1
 fi
-go run script/test-inventory.go <"$work/go-test.json" >"$work/test-inventory.csv"
+
+outdir=${TMPDIR:-/tmp}
+if [[ "$mode" == --write ]]; then
+  outdir=docs
+fi
+work=$(mktemp -d "$outdir/.test-inventory.XXXXXXXX")
+trap 'rm -rf "$events" "$work"' EXIT
+go run script/test-inventory.go <"$events" >"$work/test-inventory.csv"
 
 if [[ "$mode" == --write ]]; then
   mv "$work/test-inventory.csv" "$inventory"
