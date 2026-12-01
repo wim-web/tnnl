@@ -257,7 +257,7 @@ func TestReplaceExecutableSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := info.Mode().Perm(), os.FileMode(0o755); got != want {
+	if got, want := info.Mode().Perm(), os.FileMode(0o600); got != want {
 		t.Fatalf("replacement mode = %o, want %o", got, want)
 	}
 	matches, err := filepath.Glob(filepath.Join(dir, ".tnnl.new-*"))

@@ -65,7 +65,11 @@ func replaceExecutable(currentPath string, newBinaryPath string) error {
 	if _, err := io.Copy(replacement, candidate); err != nil {
 		return fmt.Errorf("copy candidate executable: %w", err)
 	}
-	if err := replacement.Chmod(0o755); err != nil {
+	currentInfo, err := os.Stat(currentPath)
+	if err != nil {
+		return fmt.Errorf("stat current executable: %w", err)
+	}
+	if err := replacement.Chmod(currentInfo.Mode().Perm()); err != nil {
 		return fmt.Errorf("set replacement executable mode: %w", err)
 	}
 	if err := replacement.Sync(); err != nil {

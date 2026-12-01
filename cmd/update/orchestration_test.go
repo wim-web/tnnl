@@ -46,7 +46,7 @@ func TestUpdaterInstallsOnlyAfterVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := info.Mode().Perm(), os.FileMode(0o755); got != want {
+	if got, want := info.Mode().Perm(), fixture.originalMode; got != want {
 		t.Fatalf("installed mode = %o, want %o", got, want)
 	}
 	if got, want := fixture.requestPaths(), []string{
@@ -222,7 +222,7 @@ func TestUpdaterReturnsOutputError(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := info.Mode().Perm(), os.FileMode(0o755); got != want {
+			if got, want := info.Mode().Perm(), fixture.originalMode; got != want {
 				t.Fatalf("updated executable mode = %o, want %o", got, want)
 			}
 		})
