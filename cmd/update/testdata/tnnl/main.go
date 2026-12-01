@@ -23,7 +23,7 @@ func (dir releaseFiles) RoundTrip(req *http.Request) (*http.Response, error) {
 	if name == "latest" {
 		return &http.Response{
 			StatusCode: http.StatusFound,
-			Header:     http.Header{"Location": {"https://release.test/releases/tag/v1.2.3"}},
+			Header:     http.Header{"Location": {req.URL.JoinPath("..", "tag", "v1.2.3").String()}},
 			Body:       http.NoBody,
 		}, nil
 	}
