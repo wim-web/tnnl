@@ -23,8 +23,9 @@ type targetResolver interface {
 	WaitForEligibleTasks(context.Context, string, string, time.Duration, target.Clock) ([]types.Task, error)
 }
 
-// Choose presents typed options and returns the selected option value.
-type Choose func(string, []listview.Option) (string, bool, error)
+// Choose presents options until the user selects a value, quits, or ctx is canceled.
+// Canceling the context returns an error that preserves the caller's cause.
+type Choose func(ctx context.Context, title string, options []listview.Option) (value string, quit bool, err error)
 
 // ResolveTarget resolves an exact eligible ECS task and container.
 func ResolveTarget(
@@ -47,7 +48,7 @@ func ResolveTarget(
 		if err != nil {
 			return resolved, false, fmt.Errorf("prepare ECS cluster choices: %w", err)
 		}
-		selected, quit, err := chooseOption(clusterChoiceTitle, options, false, choose)
+		selected, quit, err := chooseOption(ctx, clusterChoiceTitle, options, false, choose)
 		if err != nil {
 			return resolved, false, fmt.Errorf("select ECS cluster: %w", err)
 		}
@@ -73,7 +74,7 @@ func ResolveTarget(
 	if err != nil {
 		return resolved, false, fmt.Errorf("prepare ECS task choices: %w", err)
 	}
-	selectedTaskARN, quit, err := chooseOption(taskChoiceTitle, taskChoices, true, choose)
+	selectedTaskARN, quit, err := chooseOption(ctx, taskChoiceTitle, taskChoices, true, choose)
 	if err != nil {
 		return resolved, false, fmt.Errorf("select ECS task: %w", err)
 	}
@@ -90,7 +91,7 @@ func ResolveTarget(
 	if err != nil {
 		return resolved, false, fmt.Errorf("prepare ECS container choices: %w", err)
 	}
-	selectedContainerName, quit, err := chooseOption(containerChoiceTitle, containerChoices, true, choose)
+	selectedContainerName, quit, err := chooseOption(ctx, containerChoiceTitle, containerChoices, true, choose)
 	if err != nil {
 		return resolved, false, fmt.Errorf("select ECS container: %w", err)
 	}
@@ -131,14 +132,14 @@ func ResolveTarget(
 	}, false, nil
 }
 
-func chooseOption(title string, options []listview.Option, auto bool, choose Choose) (string, bool, error) {
+func chooseOption(ctx context.Context, title string, options []listview.Option, auto bool, choose Choose) (string, bool, error) {
 	if len(options) == 0 {
 		return "", false, fmt.Errorf("%s: no eligible items", title)
 	}
 	if auto && len(options) == 1 {
 		return options[0].Value, false, nil
 	}
-	return choose(title, options)
+	return choose(ctx, title, options)
 }
 
 func hasOptionValue(options []listview.Option, selected string) bool {

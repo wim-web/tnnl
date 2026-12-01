@@ -58,7 +58,7 @@ func TestResolveTargetSelectsExactReadyTaskARN(t *testing.T) {
 	second := viewReadyTask(viewSecondARN, "service:payments", viewReadyContainer("app", "runtime-second"))
 	resolver := &fakeTargetResolver{tasks: []types.Task{first, second}}
 	chooseCalls := 0
-	choose := func(title string, options []listview.Option) (string, bool, error) {
+	choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 		chooseCalls++
 		if !strings.Contains(strings.ToLower(title), "task") {
 			t.Fatalf("chooser title = %q, want task title", title)
@@ -106,7 +106,7 @@ func TestResolveTargetWaitsAfterClusterResolution(t *testing.T) {
 		clusters: []string{firstCluster, viewClusterARN},
 		tasks:    []types.Task{viewReadyTask(viewFirstARN, "service:payments", viewReadyContainer("app", "runtime"))},
 	}
-	choose := func(title string, options []listview.Option) (string, bool, error) {
+	choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 		if !strings.Contains(strings.ToLower(title), "cluster") {
 			t.Fatalf("chooser title = %q, want cluster title", title)
 		}
@@ -168,7 +168,7 @@ func TestResolveTargetRejectsUnofferedClusterChoice(t *testing.T) {
 				clusters: []string{viewClusterARN},
 				tasks:    []types.Task{viewReadyTask(viewFirstARN, "service:payments", viewReadyContainer("app", "runtime"))},
 			}
-			choose := func(title string, options []listview.Option) (string, bool, error) {
+			choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 				if !strings.Contains(strings.ToLower(title), "cluster") {
 					t.Fatalf("chooser title = %q, want cluster title", title)
 				}
@@ -191,7 +191,7 @@ func TestResolveTargetRejectsEmptyResourcesBeforeChooser(t *testing.T) {
 	t.Run("no clusters", func(t *testing.T) {
 		resolver := &fakeTargetResolver{}
 		chooseCalls := 0
-		choose := func(string, []listview.Option) (string, bool, error) {
+		choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 			chooseCalls++
 			return "", false, nil
 		}
@@ -209,7 +209,7 @@ func TestResolveTargetRejectsEmptyResourcesBeforeChooser(t *testing.T) {
 	t.Run("wait reports no eligible tasks", func(t *testing.T) {
 		waitErr := errors.New("no eligible tasks after waiting")
 		resolver := &fakeTargetResolver{waitErr: waitErr}
-		choose := func(string, []listview.Option) (string, bool, error) {
+		choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 			t.Fatal("chooser called after wait failure")
 			return "", false, nil
 		}
@@ -231,7 +231,7 @@ func TestResolveTargetRejectsEmptyResourcesBeforeChooser(t *testing.T) {
 		noneligible := viewReadyTask(viewFirstARN, "service:payments", container)
 		resolver := &fakeTargetResolver{tasks: []types.Task{noneligible}}
 		chooseCalls := 0
-		choose := func(string, []listview.Option) (string, bool, error) {
+		choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 			chooseCalls++
 			return "", false, nil
 		}
@@ -254,7 +254,7 @@ func TestResolveTargetAutomaticSelection(t *testing.T) {
 		)
 		resolver := &fakeTargetResolver{tasks: []types.Task{task}}
 		chooseCalls := 0
-		choose := func(title string, options []listview.Option) (string, bool, error) {
+		choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 			chooseCalls++
 			if !strings.Contains(strings.ToLower(title), "container") {
 				t.Fatalf("chooser title = %q, one task should skip task chooser", title)
@@ -286,7 +286,7 @@ func TestResolveTargetAutomaticSelection(t *testing.T) {
 		second := viewReadyTask(viewSecondARN, "service:payments", viewReadyContainer("app", "runtime-second"))
 		resolver := &fakeTargetResolver{tasks: []types.Task{first, second}}
 		chooseCalls := 0
-		choose := func(title string, options []listview.Option) (string, bool, error) {
+		choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 			chooseCalls++
 			if !strings.Contains(strings.ToLower(title), "task") {
 				t.Fatalf("chooser title = %q, one eligible container should skip container chooser", title)
@@ -347,7 +347,7 @@ func TestResolveTargetUserCancellation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			chooseCalls := 0
-			choose := func(title string, _ []listview.Option) (string, bool, error) {
+			choose := func(_ context.Context, title string, _ []listview.Option) (string, bool, error) {
 				chooseCalls++
 				if !strings.Contains(strings.ToLower(title), tt.wantTitle) {
 					t.Fatalf("chooser title = %q, want %q resource", title, tt.wantTitle)
@@ -424,7 +424,7 @@ func TestResolveTargetPropagatesChooserErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			chooseErr := errors.New("chooser sentinel")
 			chooseCalls := 0
-			choose := func(title string, _ []listview.Option) (string, bool, error) {
+			choose := func(_ context.Context, title string, _ []listview.Option) (string, bool, error) {
 				chooseCalls++
 				if !strings.Contains(strings.ToLower(title), tt.wantResource) {
 					t.Fatalf("chooser title = %q, want %q resource", title, tt.wantResource)
@@ -455,7 +455,7 @@ func TestResolveTargetPreservesFullClusterARN(t *testing.T) {
 	resolver := &fakeTargetResolver{
 		tasks: []types.Task{viewReadyTask(viewFirstARN, "service:payments", viewReadyContainer("app", "runtime"))},
 	}
-	choose := func(string, []listview.Option) (string, bool, error) {
+	choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 		t.Fatal("chooser called for one task and one container with explicit cluster")
 		return "", false, nil
 	}
@@ -513,7 +513,7 @@ func TestResolveTargetRejectsMalformedMetadata(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			chooseCalls := 0
-			choose := func(string, []listview.Option) (string, bool, error) {
+			choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 				chooseCalls++
 				return "", false, nil
 			}

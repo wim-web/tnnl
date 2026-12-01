@@ -158,7 +158,7 @@ func TestExecHandlerPreflightFailureStopsBeforeAWS(t *testing.T) {
 		},
 		newECS: func(aws.Config) ecsAPI { t.Fatal("newECS called"); return nil },
 		newSSM: func(aws.Config) ssmAPI { t.Fatal("newSSM called"); return nil },
-		choose: func(string, []listview.Option) (string, bool, error) {
+		choose: func(context.Context, string, []listview.Option) (string, bool, error) {
 			t.Fatal("chooser called")
 			return "", false, nil
 		},
@@ -270,7 +270,7 @@ func TestExecHandlerViewCancellationCreatesNoRemoteSession(t *testing.T) {
 	ssmClient := &handlerSSM{events: &events}
 	plugin := &handlerPlugin{events: &events}
 	deps := handlerDependencies(t, &events, ecsClient, ssmClient, plugin)
-	deps.choose = func(_ string, options []listview.Option) (string, bool, error) {
+	deps.choose = func(_ context.Context, _ string, options []listview.Option) (string, bool, error) {
 		appendEvent(&events, "choose-task")
 		if len(options) != 2 {
 			t.Fatalf("task options = %#v, want 2", options)
@@ -352,7 +352,7 @@ func handlerDependencies(
 		},
 		newECS: func(aws.Config) ecsAPI { return ecsClient },
 		newSSM: func(aws.Config) ssmAPI { return ssmClient },
-		choose: func(title string, options []listview.Option) (string, bool, error) {
+		choose: func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 			appendEvent(events, "choose-task")
 			if !strings.Contains(strings.ToLower(title), "task") {
 				t.Fatalf("chooser title = %q, want task", title)

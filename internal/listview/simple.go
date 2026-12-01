@@ -1,6 +1,8 @@
 package listview
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -29,7 +31,11 @@ func (e *NoItemsError) Error() string {
 	return fmt.Sprintf("%s: no selectable items", e.Title)
 }
 
-func RenderOptions(title string, options []Option) (string, bool, error) {
+func RenderOptions(ctx context.Context, title string, options []Option) (string, bool, error) {
+	return renderOptions(ctx, title, options)
+}
+
+func renderOptions(ctx context.Context, title string, options []Option, programOptions ...tea.ProgramOption) (string, bool, error) {
 	if len(options) == 0 {
 		return "", false, &NoItemsError{Title: title}
 	}
@@ -43,11 +49,14 @@ func RenderOptions(title string, options []Option) (string, bool, error) {
 	listModel.Title = title
 	m := model{list: listModel}
 
-	p := tea.NewProgram(m)
-
-	mi, err := p.Run()
+	// main handles SIGINT and SIGTERM through ctx. Bubble Tea treats SIGTERM as a normal quit.
+	programOptions = append(programOptions, tea.WithContext(ctx), tea.WithoutSignalHandler())
+	mi, err := tea.NewProgram(m, programOptions...).Run()
 
 	if err != nil {
+		if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
+			err = fmt.Errorf("%w: %w", err, cause)
+		}
 		return "", false, err
 	}
 
