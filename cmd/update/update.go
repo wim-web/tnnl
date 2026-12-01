@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/wim-web/tnnl/cmd"
 	"github.com/wim-web/tnnl/internal/buildinfo"
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -37,7 +38,8 @@ func newUpdateCommand(run updateRunner) *cobra.Command {
 		Long: "Install the latest tnnl release after verifying its SHA-256 checksum and\n" +
 			"candidate version. Verification completes before replacement. The candidate is\n" +
 			"staged beside the current executable for same-directory atomic replacement, so\n" +
-			"write permission to the executable directory is required.",
+			"write permission to the executable directory is required.\n\n" +
+			"Update refuses downgrades. To roll back, install the desired release by tag.",
 		Example: "  tnnl update",
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, args []string) error {
@@ -88,17 +90,30 @@ func (u updater) run(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("resolve executable: %w", err)
 	}
 
-	latest, err := fetchLatestRelease(ctx, u.client, u.latestURL)
+	// Pin the original inode until the update has committed or aborted.
+	target, err := os.Open(executable)
 	if err != nil {
-		return err
+		return fmt.Errorf("open installed executable: %w", err)
 	}
+	defer target.Close()
 
 	current, err := currentVersion(ctx, executable)
 	if err != nil {
 		return fmt.Errorf("determine current version: %w", err)
 	}
-	latestVersion := normalizeVersion(latest.TagName)
-	if current == latestVersion {
+
+	latest, err := fetchLatestRelease(ctx, u.client, u.latestURL)
+	if err != nil {
+		return err
+	}
+	order, err := compareUpdateVersions(current, normalizeVersion(latest.TagName))
+	if err != nil {
+		return err
+	}
+	if order > 0 {
+		return fmt.Errorf("refusing to downgrade installed v%s to %s", current, latest.TagName)
+	}
+	if order == 0 {
 		if _, err := fmt.Fprintf(out, "already latest version: %s\n", latest.TagName); err != nil {
 			return fmt.Errorf("write update status: %w", err)
 		}
@@ -144,7 +159,7 @@ func (u updater) run(ctx context.Context, out io.Writer) error {
 	if err := verifyCandidateVersion(ctx, candidatePath, latest.TagName); err != nil {
 		return err
 	}
-	if err := replaceExecutable(executable, candidatePath); err != nil {
+	if err := installIfUnchanged(ctx, target, current, candidatePath); err != nil {
 		return err
 	}
 
@@ -372,6 +387,21 @@ func extractBinaryFromArchive(ctx context.Context, archivePath, destPath string,
 
 func normalizeVersion(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
+}
+
+func compareUpdateVersions(current, latest string) (int, error) {
+	release := "v" + latest
+	if !semver.IsValid(release) {
+		return 0, fmt.Errorf("invalid release version %q, expected a semantic version", latest)
+	}
+	if current == "dev" {
+		return -1, nil
+	}
+	installed := "v" + current
+	if !semver.IsValid(installed) {
+		return 0, fmt.Errorf("unrecognized installed version %q, expected a semantic version or dev", current)
+	}
+	return semver.Compare(installed, release), nil
 }
 
 func currentVersion(ctx context.Context, exePath string) (string, error) {

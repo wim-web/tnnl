@@ -208,7 +208,7 @@ func TestReplaceExecutablePreservesLegacySentinel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := replaceExecutable(currentPath, candidatePath); err != nil {
+	if err := replaceExecutable(currentPath, candidatePath, os.Rename); err != nil {
 		t.Fatalf("replaceExecutable() error = %v", err)
 	}
 
@@ -242,7 +242,7 @@ func TestReplaceExecutableSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := replaceExecutable(currentPath, candidatePath); err != nil {
+	if err := replaceExecutable(currentPath, candidatePath, os.Rename); err != nil {
 		t.Fatalf("replaceExecutable() error = %v", err)
 	}
 
@@ -393,7 +393,7 @@ func snapshotReplacementFile(t *testing.T, path string) replacementFileSnapshot 
 
 func assertReplacementFailure(t *testing.T, fixture *replacementFailureFixture, wantOperation string) {
 	t.Helper()
-	err := replaceExecutable(fixture.currentPath, fixture.candidatePath)
+	err := replaceExecutable(fixture.currentPath, fixture.candidatePath, os.Rename)
 	if err == nil {
 		t.Fatalf("replaceExecutable() error = nil, want %q failure", wantOperation)
 	}

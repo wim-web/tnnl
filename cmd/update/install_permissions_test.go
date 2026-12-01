@@ -41,7 +41,7 @@ func TestReplaceExecutablePreservesOrdinaryPermissions(t *testing.T) {
 				t.Fatalf("fixture mode = %v, want %v", got, tt.installed)
 			}
 
-			if err := replaceExecutable(currentPath, candidatePath); err != nil {
+			if err := replaceExecutable(currentPath, candidatePath, os.Rename); err != nil {
 				t.Fatal(err)
 			}
 
