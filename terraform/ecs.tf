@@ -15,6 +15,11 @@ resource "aws_ecs_cluster" "example" {
   name = "example-cluster"
 }
 
+resource "aws_ecs_cluster_capacity_providers" "example" {
+  cluster_name       = aws_ecs_cluster.example.name
+  capacity_providers = ["FARGATE_SPOT"]
+}
+
 # ECS タスク定義
 resource "aws_ecs_task_definition" "example" {
   family                   = "example-task"
@@ -49,6 +54,7 @@ resource "aws_ecs_service" "example" {
   task_definition = aws_ecs_task_definition.example.arn
   desired_count   = 1
 
+  # デモはコストを抑えるため Spot 専用。容量不足や中断でタスクが稼働していない間は tnnl で接続できない。
   capacity_provider_strategy {
     capacity_provider = "FARGATE_SPOT"
     weight            = 1
@@ -62,6 +68,8 @@ resource "aws_ecs_service" "example" {
   }
 
   enable_execute_command = true
+
+  depends_on = [aws_ecs_cluster_capacity_providers.example]
 }
 
 # IAMロールの作成（必要に応じて適切なポリシーを設定）
