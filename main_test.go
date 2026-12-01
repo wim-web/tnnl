@@ -49,6 +49,13 @@ func TestCLIBinaryContracts(t *testing.T) {
 		}
 	})
 
+	t.Run("update help", func(t *testing.T) {
+		help := runCLIBinary(t, binary, t.TempDir(), "update", "--help")
+		if want := "SHA-256 checksum"; !strings.Contains(help, want) {
+			t.Fatalf("update help = %q, want %q", help, want)
+		}
+	})
+
 	t.Run("registered input templates", func(t *testing.T) {
 		for _, tt := range []struct {
 			parent   string
