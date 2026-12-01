@@ -22,13 +22,17 @@ resource "aws_security_group" "rds_sg" {
 resource "aws_db_instance" "mysql" {
   allocated_storage    = 20 # ストレージサイズ (GiB)
   engine               = "mysql"
-  engine_version       = "8.0" # 必要に応じてバージョンを指定
+  engine_version       = "8.4"
+  parameter_group_name = "default.mysql8.4"
   instance_class       = "db.t4g.micro"
   identifier           = "example"
   username             = "admin"
   password             = "your_password_here"
-  parameter_group_name = "default.mysql8.0" # MySQL 8.0 用のパラメータグループ
   skip_final_snapshot  = true
+
+  # 既存 DB の更新手順は rds-mysql-upgrade.md を参照。
+  engine_lifecycle_support    = "open-source-rds-extended-support-disabled"
+  allow_major_version_upgrade = false
 
   # ネットワーク設定
   vpc_security_group_ids = [aws_security_group.rds_sg.id]
