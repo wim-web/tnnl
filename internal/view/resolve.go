@@ -176,8 +176,9 @@ func taskOptions(tasks []types.Task) ([]listview.Option, error) {
 			group = "task"
 		}
 		options = append(options, listview.Option{
-			Label: fmt.Sprintf("%s %s", group, id),
-			Value: arnValue,
+			Label:  group,
+			Suffix: id,
+			Value:  arnValue,
 		})
 	}
 	return options, nil

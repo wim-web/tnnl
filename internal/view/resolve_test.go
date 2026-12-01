@@ -64,8 +64,8 @@ func TestResolveTargetSelectsExactReadyTaskARN(t *testing.T) {
 			t.Fatalf("chooser title = %q, want task title", title)
 		}
 		want := []listview.Option{
-			{Label: "service:payments task-first", Value: viewFirstARN},
-			{Label: "service:payments task-second", Value: viewSecondARN},
+			{Label: "service:payments", Suffix: "task-first", Value: viewFirstARN},
+			{Label: "service:payments", Suffix: "task-second", Value: viewSecondARN},
 		}
 		if !reflect.DeepEqual(options, want) {
 			t.Fatalf("task options = %#v, want exact labels and full ARNs %#v", options, want)
@@ -540,8 +540,8 @@ func TestTaskOptionsUsesFallbackLabel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskOptions() error = %v", err)
 	}
-	if want := "task task-first"; got[0].Label != want {
-		t.Fatalf("taskOptions()[0].Label = %q, want %q", got[0].Label, want)
+	if got[0].Label != "task" || got[0].Suffix != "task-first" {
+		t.Fatalf("task option = %#v, want fallback label with task ID", got[0])
 	}
 }
 

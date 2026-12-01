@@ -11,13 +11,16 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/mattn/go-runewidth"
+)
+
+const (
+	listHeight = 14
+	listWidth  = 20
 )
 
 var (
-	listHeight        = 14
-	listWidth         = 20
-	itemStyle         = lipgloss.NewStyle().PaddingLeft(4)
-	selectedItemStyle = lipgloss.NewStyle().PaddingLeft(2).Foreground(lipgloss.Color("170"))
+	selectedItemStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("170"))
 	selectKey         = pickerKey("select", "enter")
 	quitKeys          = map[list.FilterState]key.Binding{
 		list.Unfiltered:    pickerKey("quit", "q", "esc", "ctrl+c"),
@@ -31,8 +34,9 @@ func pickerKey(action string, keys ...string) key.Binding {
 }
 
 type Option struct {
-	Label string
-	Value string
+	Label  string
+	Suffix string // Optional identifier to keep visible when the label is shortened.
+	Value  string
 }
 
 type NoItemsError struct {
@@ -52,20 +56,10 @@ func renderOptions(ctx context.Context, title string, options []Option, programO
 		return "", false, &NoItemsError{Title: title}
 	}
 
-	items := make([]list.Item, 0, len(options))
-	for _, option := range options {
-		items = append(items, item{Option: option})
-	}
-
-	listModel := list.New(items, itemDelegate{}, listWidth, listHeight)
-	listModel.Title = title
-	listModel.DisableQuitKeybindings()
-	listModel.KeyMap.AcceptWhileFiltering.SetHelp("enter/tab", "apply filter")
-	listModel.KeyMap.CancelWhileFiltering.SetHelp("esc", "cancel filter")
 	// main delivers SIGINT and SIGTERM through ctx.
 	programOptions = append(programOptions, tea.WithContext(ctx), tea.WithoutSignalHandler())
 
-	mi, err := tea.NewProgram(model{list: listModel}, programOptions...).Run()
+	mi, err := tea.NewProgram(newPicker(title, options), programOptions...).Run()
 	if err != nil {
 		if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
 			err = fmt.Errorf("%w: %w", err, cause)
@@ -81,11 +75,48 @@ func renderOptions(ctx context.Context, title string, options []Option, programO
 	return m.choice, m.outcome != selected, nil
 }
 
+func newPicker(title string, options []Option) model {
+	items := make([]list.Item, 0, len(options))
+	for _, option := range options {
+		items = append(items, item{Option: option})
+	}
+
+	listModel := list.New(items, itemDelegate{}, listWidth, listHeight)
+	listModel.Title = title
+	listModel.DisableQuitKeybindings()
+	listModel.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{selectKey} }
+	listModel.AdditionalFullHelpKeys = listModel.AdditionalShortHelpKeys
+	listModel.KeyMap.AcceptWhileFiltering.SetHelp("enter/tab", "apply filter")
+	listModel.KeyMap.CancelWhileFiltering.SetHelp("esc", "cancel filter")
+	return model{list: listModel}
+}
+
 type item struct {
 	Option
 }
 
-func (i item) FilterValue() string { return i.Label }
+func (i item) FilterValue() string {
+	if i.Suffix == "" {
+		return i.Label
+	}
+	return i.Label + " " + i.Suffix
+}
+
+func (i item) displayLabel(width int) string {
+	ellipsis := "…"
+	ellipsisWidth := runewidth.StringWidth(ellipsis)
+	if width <= ellipsisWidth {
+		ellipsis = ""
+	}
+	if i.Suffix == "" {
+		return runewidth.Truncate(i.Label, width, ellipsis)
+	}
+	nameWidth := width - runewidth.StringWidth(i.Suffix) - 1
+	if nameWidth < ellipsisWidth {
+		return runewidth.TruncatePrefix(i.Suffix, width, ellipsis)
+	}
+	return runewidth.Truncate(i.Label, nameWidth, ellipsis) + " " + i.Suffix
+}
 
 type itemDelegate struct{}
 
@@ -98,16 +129,17 @@ func (d itemDelegate) Render(w io.Writer, m list.Model, index int, listItem list
 		return
 	}
 
-	str := fmt.Sprintf("%d. %s", index+1, i.Label)
-
-	fn := itemStyle.Render
+	marker := " "
+	style := lipgloss.NewStyle()
 	if index == m.Index() {
-		fn = func(s ...string) string {
-			return selectedItemStyle.Render("> " + s[0])
-		}
+		marker = ">"
+		style = selectedItemStyle
 	}
-
-	fmt.Fprint(w, fn(str))
+	prefix := fmt.Sprintf("  %s %d. ", marker, index+1)
+	if m.Width()-len(prefix) < max(2, runewidth.StringWidth(i.Suffix)) {
+		prefix = marker
+	}
+	fmt.Fprint(w, style.Render(prefix+i.displayLabel(m.Width()-len(prefix))))
 }
 
 type pickerOutcome uint8
@@ -155,13 +187,31 @@ func tagFilterMatches(revision uint64, cmd tea.Cmd) tea.Cmd {
 	}
 }
 
+func (m *model) resize(width, height int) {
+	// Reserve one row for an item. Each default list section uses
+	// two rows including its vertical spacing.
+	m.list.SetShowTitle(height >= 3)
+	m.list.SetShowFilter(height >= 3)
+	m.list.SetShowPagination(height >= 5)
+	m.list.SetShowStatusBar(height >= 9)
+	m.list.SetShowHelp(height >= 9)
+
+	wasSinglePage := m.list.Paginator.TotalPages == 1
+	m.list.SetSize(width, height)
+	// Bubbles measures the footer using the previous page count. Once
+	// a second page exists its indicator takes an extra row.
+	if wasSinglePage && m.list.ShowPagination() && m.list.Paginator.TotalPages > 1 {
+		m.list.SetSize(width, height)
+	}
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.outcome != choosing {
 		return m, nil
 	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.list.SetWidth(msg.Width)
+		m.resize(msg.Width, msg.Height)
 		return m, nil
 
 	case filterMatches:
@@ -212,11 +262,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) View() tea.View {
-	actions := []key.Binding{quitKeys[m.list.FilterState()]}
-	if !m.list.SettingFilter() {
-		actions = append([]key.Binding{selectKey}, actions...)
-	}
-	v := tea.NewView("\n" + m.list.View() + "\n" + m.list.Styles.HelpStyle.PaddingTop(0).Render(m.list.Help.ShortHelpView(actions)))
+	m.list.KeyMap.Quit = quitKeys[m.list.FilterState()]
+	v := tea.NewView(m.list.View())
 	v.AltScreen = true
 	return v
 }
