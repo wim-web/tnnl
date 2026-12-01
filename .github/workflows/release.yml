@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing draft tag to resume (vX.Y.Z). Leave empty to run Release Please.
+        type: string
+        required: false
 
 permissions: {}
 
@@ -21,18 +26,41 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
+      tag_name: ${{ steps.draft.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
+        if: inputs.tag == ''
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+      - name: Select the draft release
+        id: draft
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+          CREATED_TAG: ${{ steps.release.outputs.tag_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=${REQUESTED_TAG:-$CREATED_TAG}
+          if [[ -z "$tag" ]]; then
+            exit 0
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a release tag of the form vX.Y.Z." >&2
+            exit 1
+          fi
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft)
+          if [[ "$draft" == true ]]; then
+            echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release $tag is already published."
+          fi
+
   release:
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: needs.release-please.outputs.tag_name != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -64,10 +92,18 @@ jobs:
           bash script/verify-release-artifacts.sh
           "$RELEASE_TAG" dist tnnl_linux_amd64.tar.gz
 
-      - name: Publish the verified files
-        run: >-
-          gh release upload "$RELEASE_TAG"
-          dist/tnnl_*.tar.gz dist/checksums.txt
-          --clobber
+      - name: Upload verified files and publish the draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          draft_id=$(gh release view "$RELEASE_TAG" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')
+          if [[ -z "$draft_id" ]]; then
+            echo "Release $RELEASE_TAG is already published. Stopping before upload." >&2
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" \
+            dist/tnnl_{darwin,linux}_{amd64,arm64}.tar.gz dist/checksums.txt --clobber
+          # Keep GitHub's version ordering when an older draft resumes.
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$draft_id" \
+            -F draft=false -f make_latest=legacy --silent

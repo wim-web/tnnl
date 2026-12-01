@@ -92,3 +92,6 @@ jobs:
 
       - name: Test release artifact verifier
         run: bash script/verify-release-artifacts_test.sh
+
+      - name: Test draft release recovery
+        run: ruby script/release-draft_test.rb
