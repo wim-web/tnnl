@@ -178,7 +178,7 @@ func pluginEnvironment() []string {
 	})
 }
 
-func (r *Runner) Run(ctx context.Context, invocation Invocation) error {
+func (r *Runner) Run(ctx context.Context, invocation Invocation) (err error) {
 	arguments, err := invocation.arguments()
 	if err != nil {
 		return err
@@ -196,6 +196,15 @@ func (r *Runner) Run(ctx context.Context, invocation Invocation) error {
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
+	restore, err := preparePluginProcess(ctx, cmd, os.Stdin)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if restoreErr := restore(); restoreErr != nil {
+			err = errors.Join(err, restoreErr)
+		}
+	}()
 	if invocation.LocalPortNumber != nil {
 		err = runPortForward(cmd, cancel, invocation.Response.SessionID, *invocation.LocalPortNumber, portStartupTimeout)
 	} else {

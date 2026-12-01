@@ -28,7 +28,9 @@ func runPortForward(cmd *exec.Cmd, cancel context.CancelFunc, sessionID, localPo
 		line: make([]byte, 0, max(len("Port 65535")+len(suffix), len(sessionCreationTimeout))+2),
 	}
 	cmd.Stdout = io.MultiWriter(&output, cmd.Stdout)
-	cmd.WaitDelay = pluginWaitDelay
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = pluginWaitDelay
+	}
 	err := cmd.Run()
 	output.endLine()
 	if !output.opened && !timer.Stop() {
