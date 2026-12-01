@@ -28,6 +28,9 @@ func TestCLIBinaryContracts(t *testing.T) {
 	t.Run("unexpected positional arguments", func(t *testing.T) {
 		testUnexpectedPositionalArgs(t, binary)
 	})
+	t.Run("input file validation", func(t *testing.T) {
+		testCLIInputFileValidation(t, binary)
+	})
 
 	t.Run("linker version", func(t *testing.T) {
 		for _, tt := range []struct {
