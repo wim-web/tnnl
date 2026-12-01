@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -405,56 +406,52 @@ func resolveTargetExecutablePath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	exePath = resolveSymlinkPath(exePath)
-
-	// `go run` 実行時は一時バイナリになるため、PATH 上の tnnl を更新対象にする。
-	if shouldUsePathBinary(exePath) {
-		lookedUpPath, err := exec.LookPath(binaryName)
-		if err == nil {
-			return resolveSymlinkPath(lookedUpPath), nil
-		}
-	}
-
-	return exePath, nil
-}
-
-func resolveSymlinkPath(path string) string {
-	resolvedPath, err := filepath.EvalSymlinks(path)
+	self, err := canonicalExecutablePath(exePath)
 	if err != nil {
-		return path
+		return "", fmt.Errorf("resolve running executable %q: %w", exePath, err)
 	}
-	return resolvedPath
+	if !isGoRunExecutable(self) {
+		return self, nil
+	}
+
+	entry, err := exec.LookPath(binaryName)
+	if err != nil {
+		return "", fmt.Errorf("go run executable %q requires an installed %s on PATH: %w", self, binaryName, err)
+	}
+	target, err := canonicalExecutablePath(entry)
+	if err != nil {
+		return "", fmt.Errorf("go run executable %q: resolve PATH entry %q: %w", self, entry, err)
+	}
+	if isGoRunExecutable(target) {
+		return "", fmt.Errorf("go run executable %q requires an installed %s on PATH, but %q resolves to Go build output %q", self, binaryName, entry, target)
+	}
+	return target, nil
 }
 
-func shouldUsePathBinary(exePath string) bool {
-	if filepath.Base(exePath) != binaryName {
+func canonicalExecutablePath(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return "", err
+		}
+		path = absolute
+	}
+	return filepath.EvalSymlinks(path)
+}
+
+// go run can launch a freshly linked executable from its work directory or
+// reuse one from the build cache. Both roots are configurable.
+var (
+	goRunWorkDir    = regexp.MustCompile(`/go-build[0-9]+/b[0-9]{3,}/exe$`)
+	goRunCacheEntry = regexp.MustCompile(`^[0-9a-f]{64}-d$`)
+)
+
+func isGoRunExecutable(exePath string) bool {
+	dir := filepath.Dir(exePath)
+	if goRunWorkDir.MatchString(filepath.ToSlash(dir)) {
 		return true
 	}
-
-	tempDir := filepath.Clean(os.TempDir()) + string(filepath.Separator)
-	cleanPath := filepath.Clean(exePath)
-	if strings.HasPrefix(cleanPath, tempDir) {
-		return true
-	}
-
-	for _, directory := range strings.Split(filepath.Dir(cleanPath), string(filepath.Separator)) {
-		suffix, ok := strings.CutPrefix(directory, "go-build")
-		if !ok {
-			continue
-		}
-		// Go's temporary work directory is go-build followed by decimal digits.
-		// Keep an exact go-build directory too, but not names like go-builder.
-		buildDirectory := true
-		for _, digit := range suffix {
-			if digit < '0' || digit > '9' {
-				buildDirectory = false
-				break
-			}
-		}
-		if buildDirectory {
-			return true
-		}
-	}
-
-	return false
+	entry := filepath.Base(dir)
+	shard := filepath.Base(filepath.Dir(dir))
+	return goRunCacheEntry.MatchString(entry) && shard == entry[:2]
 }

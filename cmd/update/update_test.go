@@ -184,7 +184,7 @@ func TestReleaseFromLatestLocationRejectsUnsafeOrAmbiguousURL(t *testing.T) {
 	}
 }
 
-func TestShouldUsePathBinary(t *testing.T) {
+func TestIsGoRunExecutable(t *testing.T) {
 	base := t.TempDir()
 	tempDir := filepath.Join(base, "temporary")
 	t.Setenv("TMPDIR", tempDir)
@@ -201,9 +201,9 @@ func TestShouldUsePathBinary(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "not tnnl binary name",
+			name: "renamed installed binary",
 			in:   filepath.Join(base, "installed", "main"),
-			want: true,
+			want: false,
 		},
 		{
 			name: "temp go run path",
@@ -218,7 +218,22 @@ func TestShouldUsePathBinary(t *testing.T) {
 		{
 			name: "exact go build directory",
 			in:   filepath.Join(base, "go-build", "bin", "tnnl"),
+			want: false,
+		},
+		{
+			name: "numeric go build directory without the executable layout",
+			in:   filepath.Join(base, "go-build123", "bin", "tnnl"),
+			want: false,
+		},
+		{
+			name: "build cache executable",
+			in:   filepath.Join(base, "ab", "ab"+strings.Repeat("c", 62)+"-d", "tnnl"),
 			want: true,
+		},
+		{
+			name: "mismatched cache shard",
+			in:   filepath.Join(base, "12", "ab"+strings.Repeat("c", 62)+"-d", "tnnl"),
+			want: false,
 		},
 		{
 			name: "similar temporary directory prefix",
@@ -249,9 +264,9 @@ func TestShouldUsePathBinary(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := shouldUsePathBinary(tt.in)
+			got := isGoRunExecutable(tt.in)
 			if got != tt.want {
-				t.Fatalf("shouldUsePathBinary() = %v, want %v (in=%q)", got, tt.want, tt.in)
+				t.Fatalf("isGoRunExecutable(%q) = %v, want %v", tt.in, got, tt.want)
 			}
 		})
 	}
