@@ -17,9 +17,20 @@ const (
 )
 
 func runPortForward(cmd *exec.Cmd, cancel context.CancelFunc, sessionID, localPort string, limit time.Duration) error {
+	stdout := cmd.Stdout
+	dup, err := dupPortOutput(stdout)
+	if err != nil {
+		return fmt.Errorf("duplicate port-forward stdout: %w", err)
+	}
+	if dup != nil {
+		defer dup.Close()
+		stdout = dup
+	}
 	timer := time.AfterFunc(limit, cancel)
 	suffix := " opened for sessionId " + sessionID + "."
 	output := portForwardOutput{
+		stdout:     stdout,
+		cancel:     cancel,
 		localPort:  strings.TrimLeft(localPort, "0"),
 		openSuffix: suffix,
 		expiry:     "Session: " + sessionID + " timed out.",
@@ -27,11 +38,15 @@ func runPortForward(cmd *exec.Cmd, cancel context.CancelFunc, sessionID, localPo
 		// Allow for CRLF and one extra byte to distinguish an overlong line.
 		line: make([]byte, 0, max(len("Port 65535")+len(suffix), len(sessionCreationTimeout))+2),
 	}
-	cmd.Stdout = io.MultiWriter(&output, cmd.Stdout)
+	cmd.Stdout = &output
 	if cmd.WaitDelay == 0 {
 		cmd.WaitDelay = pluginWaitDelay
 	}
-	err := cmd.Run()
+	err = cmd.Run()
+	if output.writeErr != nil {
+		// Wait can mask the forwarding error with the canceled plugin's exit status.
+		err = fmt.Errorf("forward plugin stdout: %w", output.writeErr)
+	}
 	output.endLine()
 	if !output.opened && !timer.Stop() {
 		return errors.Join(fmt.Errorf("waiting for port listener for session %s: %w", sessionID, context.DeadlineExceeded), err)
@@ -48,6 +63,9 @@ func runPortForward(cmd *exec.Cmd, cancel context.CancelFunc, sessionID, localPo
 // Both port handlers in plugin 1.2.889.0 print the bound TCP port after
 // Listen succeeds. Forwarded application bytes travel on the socket.
 type portForwardOutput struct {
+	stdout     io.Writer
+	cancel     context.CancelFunc
+	writeErr   error
 	localPort  string
 	openSuffix string
 	expiry     string
@@ -66,7 +84,15 @@ func (o *portForwardOutput) Write(p []byte) (int, error) {
 			o.line = append(o.line, b)
 		}
 	}
-	return len(p), nil
+	n, err := o.stdout.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		o.writeErr = err
+		o.cancel()
+	}
+	return n, err
 }
 
 func (o *portForwardOutput) endLine() {
