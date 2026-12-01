@@ -32,6 +32,10 @@ COMMANDS = <<~'BASH'
   gh() {
     local tag file dest endpoint
     case "$1 $2" in
+      api\ repos/"$GITHUB_REPOSITORY"/commits/tags/*)
+        tag=${2##*/}
+        cat "tags/$tag"
+        ;;
       'release view')
         tag=$3
         [[ -d "releases/$tag" ]] || return 1
@@ -80,6 +84,7 @@ end
 
 old = "v1.2.2"
 tag = "v1.2.3"
+sha = "a" * 40
 assets = %w[tnnl_darwin_amd64.tar.gz tnnl_darwin_arm64.tar.gz
             tnnl_linux_amd64.tar.gz tnnl_linux_arm64.tar.gz checksums.txt]
 
@@ -92,7 +97,7 @@ Dir.mktmpdir("tnnl-release-draft-") do |dir|
     end
     File.write("releases/#{old}/draft", "false")
     # GitHub defers a draft's tag until publication unless Release Please creates it.
-    File.write("tags/#{tag}", tag) if !package["draft"] || package["force-tag-creation"]
+    File.write("tags/#{tag}", sha) if !package["draft"] || package["force-tag-creation"]
     File.write("releases/#{tag}/draft", package.fetch("draft", false).to_s)
     File.write("latest", package["draft"] ? old : tag)
     raise "#{tag} became latest before upload" unless File.read("latest").strip == old
@@ -109,6 +114,9 @@ Dir.mktmpdir("tnnl-release-draft-") do |dir|
       error = run_steps([selector], env.merge("GITHUB_OUTPUT" => File.expand_path("output")))
       raise error if error
       outputs = File.readlines("output", chomp: true).map { |line| line.split("=", 2) }.to_h
+      if outputs.key?("tag_name")
+        raise "selected untested SHA" unless outputs.fetch("sha") == sha
+      end
       outputs.fetch("tag_name", "")
     end
 
@@ -117,7 +125,7 @@ Dir.mktmpdir("tnnl-release-draft-") do |dir|
     selected = select_tag.call("", tag)
     {"build" => 0, "verify" => 0, "upload" => 1, "publish" => assets.size}.each do |failure, count|
       raise "expected draft #{tag}, got #{selected.inspect}" unless selected == tag
-      error = run_steps(distribute, "RELEASE_TAG" => selected, "FAIL_AT" => failure)
+      error = run_steps(distribute, "RELEASE_TAG" => selected, "RELEASE_SHA" => sha, "FAIL_AT" => failure)
       raise "expected #{failure} failure, got #{error.inspect}" unless error.to_s.include?("fixture #{failure} failure")
       raise "#{File.read('latest').strip} became latest after #{failure} failed" unless File.read("latest").strip == old
       raise "draft was published" unless File.read("releases/#{tag}/draft").strip == "true"
@@ -129,11 +137,15 @@ Dir.mktmpdir("tnnl-release-draft-") do |dir|
 
     missing = "tnnl_linux_arm64.tar.gz"
     File.rename("build/#{missing}", missing)
-    error = run_steps(distribute, "RELEASE_TAG" => selected)
+    error = run_steps(distribute, "RELEASE_TAG" => selected, "RELEASE_SHA" => sha)
     raise "published without #{missing}" unless error && File.read("latest").strip == old
     File.rename(missing, "build/#{missing}")
 
-    error = run_steps(distribute, "RELEASE_TAG" => selected)
+    File.write("tags/#{tag}", "b" * 40)
+    error = run_steps(distribute, "RELEASE_TAG" => selected, "RELEASE_SHA" => sha)
+    raise "published a moved tag" unless error.to_s.include?("now points to") && File.read("latest").strip == old
+    File.write("tags/#{tag}", sha)
+    error = run_steps(distribute, "RELEASE_TAG" => selected, "RELEASE_SHA" => sha)
     raise error if error
     raise "retry did not publish #{tag}" unless File.read("latest").strip == tag && File.read("releases/#{tag}/draft").strip == "false"
     assets.each do |name|

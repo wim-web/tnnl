@@ -27,6 +27,8 @@ jobs:
       pull-requests: write
     outputs:
       tag_name: ${{ steps.draft.outputs.tag_name }}
+      sha: ${{ steps.draft.outputs.sha }}
+      pr_branch: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName || '' }}
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
@@ -53,25 +55,56 @@ jobs:
           fi
           draft=$(gh release view "$tag" --json isDraft --jq .isDraft)
           if [[ "$draft" == true ]]; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)
+            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Could not resolve a commit for $tag" >&2
+              exit 1
+            fi
             echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
           else
             echo "Release $tag is already published."
           fi
 
-  release:
+  test-release-pr:
     needs: release-please
-    if: needs.release-please.outputs.tag_name != ''
+    if: needs.release-please.outputs.pr_branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start Test on the release PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BRANCH: ${{ needs.release-please.outputs.pr_branch }}
+        run: gh workflow run test.yml --repo "$GITHUB_REPOSITORY" --ref "$PR_BRANCH"
+
+  test-tag:
+    name: Test ${{ needs.release-please.outputs.tag_name }} at ${{ needs.release-please.outputs.sha }}
+    needs: release-please
+    if: needs.release-please.outputs.sha != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      sha: ${{ needs.release-please.outputs.sha }}
+
+  release:
+    needs: [release-please, test-tag]
+    if: needs.test-tag.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write
     env:
       RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+      RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ env.RELEASE_SHA }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -104,6 +137,11 @@ jobs:
           fi
           gh release upload "$RELEASE_TAG" \
             dist/tnnl_{darwin,linux}_{amd64,arm64}.tar.gz dist/checksums.txt --clobber
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$RELEASE_TAG" --jq .sha)
+          if [[ "$tag_sha" != "$RELEASE_SHA" ]]; then
+            echo "$RELEASE_TAG now points to $tag_sha, tested $RELEASE_SHA" >&2
+            exit 1
+          fi
           # Keep GitHub's version ordering when an older draft resumes.
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$draft_id" \
             -F draft=false -f make_latest=legacy --silent
