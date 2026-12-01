@@ -87,7 +87,24 @@ Goテストは初回170関数/383ケース → 前回整理後163/371 → **現�
 
 context/Cause・constructor cleanup・実socket・独立JSON契約など固有の保護を持つ既存テストは維持。公開Preflight、実PATH/symlink resolver、実template登録は今回までに本番の呼出経路を通す保証へ強化済み。
 
-テストを変更した際は対応ID、現行sourceリンク、CSVケース、source hash、対応する退行検出結果を同時更新する。
+この監査の台帳・CSV・証拠JSONは監査時点の記録として保存する。個々のテストが守る契約や、後日実行した退行試験の結果は、その時の判断・実行環境とともに別の記録に追記する。
+
+現在のケース名・宣言位置・ソースのSHA-256は [test-inventory.csv](test-inventory.csv) で確認できる。テストの追加・削除やソース変更を取り込んだら、リポジトリのルートで次を実行する。
+
+```sh
+bash script/test-inventory.sh --write
+bash script/test-inventory.sh --check
+```
+
+両コマンドは `go test -race -count=1 -json ./...` を実行する。ケースはOSやビルドタグで変わるため、CIと同じ条件で生成したCSVの差分を変更に含める。
+
+| 行種別 | 記録する内容 |
+| --- | --- |
+| `go-case` | パッケージごとの実行時の名前。親テスト、サブテスト、skipを含む。 |
+| `go-declaration` | ケース名の先頭にある関数の宣言ファイルと行番号。ディレクトリと関数名で対応付け、同名の宣言があれば各位置を記録する。 |
+| `shell-suite` / `shell-case` | `script` 配下の `*_test.sh` と、`expect_success`・`expect_failure` に引用符付きリテラルで名前を渡した行。 |
+| `ci-step` | `.github/workflows/test.yml` 内の `- name:` 行。 |
+| `sha256` | Goソース、`script` 配下のシェルスクリプト、テストワークフローの作業ツリー上のハッシュ。Gitで追跡中のファイルと、無視されていない新規ファイルが対象。 |
 
 ## マージ前検証
 

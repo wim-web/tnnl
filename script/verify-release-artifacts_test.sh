@@ -174,16 +174,10 @@ expect_failure "invalid tag" "invalid release tag" "1.2.3" "$dist" "$asset"
 
 empty_path="$fixture_root/empty-path"
 mkdir -p "$empty_path"
-set +e
-no_checksum_output="$(PATH="$empty_path" "$bash_path" "$verifier" "v1.2.3" "$dist" "$asset" 2>&1)"
-no_checksum_status=$?
-set -e
-if ((no_checksum_status == 0)); then
-  fail "missing checksum tool: verifier unexpectedly succeeded"
-fi
-if [[ "$no_checksum_output" != *"sha256sum or shasum is required"* ]]; then
-  fail "missing checksum tool: output $no_checksum_output does not explain the requirement"
-fi
+(
+  export PATH="$empty_path"
+  expect_failure "missing checksum tool" "sha256sum or shasum is required" "v1.2.3" "$dist" "$asset"
+)
 
 package_release "1.2.3-SNAPSHOT-deadbee"
 expect_success "snapshot release" "--allow-snapshot" "v1.2.3-SNAPSHOT-deadbee" "$dist" "$asset"
