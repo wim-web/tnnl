@@ -43,9 +43,11 @@ jobs:
         run: go mod download
 
       - name: Build with the minimum Go version
+        env:
+          RELEASE_TEST_SHA: ${{ inputs.sha }}
         run: |
           minimum_go=$(go list -m -f '{{.GoVersion}}')
-          if ! grep -Fq "Go $minimum_go 以降" README.md; then
+          if [[ -z "$RELEASE_TEST_SHA" ]] && ! grep -Fq "Go $minimum_go 以降" README.md; then
             echo "Update the source installation requirement in README.md to Go $minimum_go." >&2
             exit 1
           fi
