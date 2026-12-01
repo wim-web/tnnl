@@ -31,7 +31,14 @@ func TestSessionCreationRetries(t *testing.T) {
 		}},
 	}
 	dialErr := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("fixture connection refused")}
+	proxyDialErr := &net.OpError{Op: "proxyconnect", Net: "tcp", Err: dialErr}
+	readErr := &net.OpError{Op: "read", Net: "tcp", Err: io.ErrUnexpectedEOF}
 	dnsErr := &net.DNSError{Name: "fixture.invalid", Err: "fixture DNS failure", IsTemporary: true}
+	proxyDNSErr := &net.OpError{
+		Op:  "proxyconnect",
+		Net: "tcp",
+		Err: &net.DNSError{Name: "proxy.invalid", Err: "no such host", IsNotFound: true},
+	}
 	cases := []struct {
 		name         string
 		beforeSend   bool
@@ -44,7 +51,10 @@ func TestSessionCreationRetries(t *testing.T) {
 		wantUnknown  bool
 	}{
 		{name: "lost response", transportErr: io.ErrUnexpectedEOF, wantAttempts: 1, wantRequests: 1, wantCause: "unexpected EOF", wantUnknown: true},
+		{name: "response read failure", transportErr: readErr, wantAttempts: 1, wantRequests: 1, wantCause: "unexpected EOF", wantUnknown: true},
 		{name: "dial failure", beforeSend: true, transportErr: dialErr, wantAttempts: 2, wantCause: "fixture connection refused"},
+		{name: "proxy dial failure", beforeSend: true, transportErr: proxyDialErr, wantAttempts: 2, wantCause: "fixture connection refused"},
+		{name: "proxy host not found", beforeSend: true, transportErr: proxyDNSErr, wantAttempts: 1, wantCause: "no such host"},
 		{name: "DNS failure", beforeSend: true, transportErr: dnsErr, wantAttempts: 2, wantCause: "fixture DNS failure"},
 		{name: "throttled", status: 400, body: `{"__type":"ThrottlingException"}`, wantAttempts: 2, wantRequests: 2, wantCause: "ThrottlingException"},
 		{name: "HTTP throttle", status: 429, body: `{}`, wantAttempts: 2, wantRequests: 2, wantCause: "429"},

@@ -48,7 +48,8 @@ func classifySessionCreationError(stack *middleware.Stack) error {
 func sessionCreationUncertain(status int, err error) bool {
 	if status == 0 { // The SDK supplies an empty HTTP response on transport failure.
 		if op, ok := errors.AsType[*net.OpError](err); ok {
-			return op.Op != "dial"
+			// net/http sets "proxyconnect" before sending CONNECT or the service request.
+			return op.Op != "dial" && op.Op != "proxyconnect"
 		}
 		_, dnsFailure := errors.AsType[*net.DNSError](err)
 		return !dnsFailure
