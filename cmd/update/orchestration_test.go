@@ -328,6 +328,7 @@ func (f *updaterFixture) updater() updater {
 		goos:           "testos",
 		goarch:         "testarch",
 		executablePath: func() (string, error) { return f.currentPath, nil },
+		limits:         defaultUpdateLimits(),
 	}
 }
 

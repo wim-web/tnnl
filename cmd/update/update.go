@@ -2,6 +2,7 @@ package update
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -60,6 +61,7 @@ type updater struct {
 	goos           string
 	goarch         string
 	executablePath func() (string, error)
+	limits         updateLimits
 }
 
 func init() {
@@ -73,6 +75,7 @@ func productionUpdater() updater {
 		goos:           runtime.GOOS,
 		goarch:         runtime.GOARCH,
 		executablePath: resolveTargetExecutablePath,
+		limits:         defaultUpdateLimits(),
 	}
 }
 
@@ -119,18 +122,14 @@ func (u updater) run(ctx context.Context, out io.Writer) error {
 	defer os.RemoveAll(tmpDir)
 
 	archivePath := filepath.Join(tmpDir, assetName)
-	if err := downloadFile(ctx, u.client, archiveURL, archivePath); err != nil {
+	if err := downloadFile(ctx, u.client, archiveURL, archivePath, u.limits.archiveBytes); err != nil {
 		return fmt.Errorf("download release archive: %w", err)
 	}
-	manifestPath := filepath.Join(tmpDir, "checksums.txt")
-	if err := downloadFile(ctx, u.client, checksumURL, manifestPath); err != nil {
+	var manifest bytes.Buffer
+	if err := downloadAsset(ctx, u.client, checksumURL, &manifest, u.limits.manifestBytes); err != nil {
 		return fmt.Errorf("download checksum manifest: %w", err)
 	}
-	manifest, err := os.ReadFile(manifestPath)
-	if err != nil {
-		return fmt.Errorf("read checksum manifest: %w", err)
-	}
-	wantChecksum, err := checksumForAsset(manifest, assetName)
+	wantChecksum, err := checksumForAsset(manifest.Bytes(), assetName)
 	if err != nil {
 		return fmt.Errorf("select release archive checksum: %w", err)
 	}
@@ -139,7 +138,7 @@ func (u updater) run(ctx context.Context, out io.Writer) error {
 	}
 
 	candidatePath := filepath.Join(tmpDir, binaryName)
-	if err := extractBinaryFromArchive(archivePath, candidatePath); err != nil {
+	if err := extractBinaryFromArchive(ctx, archivePath, candidatePath, u.limits.candidateBytes); err != nil {
 		return fmt.Errorf("extract candidate executable: %w", err)
 	}
 	if err := verifyCandidateVersion(ctx, candidatePath, latest.TagName); err != nil {
@@ -266,7 +265,20 @@ func (r release) assetURL(assetName string) (string, error) {
 	return "", fmt.Errorf("release asset not found: %s", assetName)
 }
 
-func downloadFile(ctx context.Context, client *http.Client, assetURL, destPath string) error {
+func downloadFile(ctx context.Context, client *http.Client, assetURL, destPath string, maxBytes int64) error {
+	f, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("create downloaded release asset %q: %w", destPath, err)
+	}
+	downloadErr := downloadAsset(ctx, client, assetURL, f, maxBytes)
+	if err := errors.Join(downloadErr, f.Close()); err != nil {
+		_ = os.Remove(destPath)
+		return err
+	}
+	return nil
+}
+
+func downloadAsset(ctx context.Context, client *http.Client, assetURL string, dest io.Writer, maxBytes int64) error {
 	if client == nil {
 		return fmt.Errorf("download release asset: HTTP client is nil")
 	}
@@ -281,6 +293,8 @@ func downloadFile(ctx context.Context, client *http.Client, assetURL, destPath s
 	if err != nil {
 		return fmt.Errorf("create release asset request: %w", err)
 	}
+	// Count the response bytes before any transparent HTTP decompression.
+	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("User-Agent", fmt.Sprintf("%s/%s", binaryName, buildinfo.Current()))
 
 	res, err := client.Do(req)
@@ -294,27 +308,16 @@ func downloadFile(ctx context.Context, client *http.Client, assetURL, destPath s
 	defer res.Body.Close()
 
 	if res.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(res.Body, 4*1024))
+		body, _ := io.ReadAll(io.LimitReader(res.Body, min(maxBytes, 4*1024)))
 		return fmt.Errorf("failed to download release asset: status=%d body=%s", res.StatusCode, strings.TrimSpace(string(body)))
 	}
-
-	f, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("create downloaded release asset %q: %w", destPath, err)
+	if res.ContentLength > maxBytes {
+		return fmt.Errorf("content length %d exceeds %d-byte limit", res.ContentLength, maxBytes)
 	}
-
-	if _, err := io.Copy(f, res.Body); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("write downloaded release asset %q: %w", destPath, err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close downloaded release asset %q: %w", destPath, err)
-	}
-
-	return nil
+	return copyLimited(dest, contextReader{reqCtx, res.Body}, maxBytes)
 }
 
-func extractBinaryFromArchive(archivePath string, destPath string) error {
+func extractBinaryFromArchive(ctx context.Context, archivePath, destPath string, maxBytes int64) error {
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return err
@@ -327,7 +330,7 @@ func extractBinaryFromArchive(archivePath string, destPath string) error {
 	}
 	defer gzr.Close()
 
-	tr := tar.NewReader(gzr)
+	tr := tar.NewReader(contextReader{ctx, gzr})
 	for {
 		header, err := tr.Next()
 		if err == io.EOF {
@@ -343,13 +346,16 @@ func extractBinaryFromArchive(archivePath string, destPath string) error {
 		if filepath.Base(header.Name) != binaryName {
 			continue
 		}
+		if header.Size > maxBytes {
+			return fmt.Errorf("candidate size %d exceeds %d-byte limit", header.Size, maxBytes)
+		}
 
 		out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
 		if err != nil {
 			return err
 		}
 
-		_, copyErr := io.Copy(out, tr)
+		copyErr := copyLimited(out, tr, maxBytes)
 		closeErr := out.Close()
 		if copyErr != nil {
 			return copyErr

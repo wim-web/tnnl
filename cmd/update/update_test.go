@@ -380,7 +380,7 @@ func TestDownloadFileUsesInjectedClientWithoutAuthorization(t *testing.T) {
 		}, nil
 	})}
 
-	if err := downloadFile(context.Background(), client, "https://example.test/asset", destPath); err != nil {
+	if err := downloadFile(context.Background(), client, "https://example.test/asset", destPath, 1024); err != nil {
 		t.Fatalf("downloadFile() error = %v", err)
 	}
 	contents, err := os.ReadFile(destPath)
@@ -397,7 +397,7 @@ func TestDownloadFilePreservesCallerCancellation(t *testing.T) {
 	cancel()
 	destPath := filepath.Join(t.TempDir(), "asset")
 
-	err := downloadFile(ctx, &http.Client{}, "https://example.test/asset", destPath)
+	err := downloadFile(ctx, &http.Client{}, "https://example.test/asset", destPath, 1024)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("downloadFile() error = %v, want context.Canceled", err)
 	}
