@@ -23,10 +23,10 @@ import (
 
 func TestCLIInputStream(t *testing.T) {
 	if args := flag.Args(); len(args) > 0 && args[0] == "input-stream-child" {
-		cmd.RootCmd.SetArgs(args[1:])
+		root := cmd.NewRootCommand()
+		root.SetArgs(args[1:])
 		cobra.OnInitialize(func() { fmt.Println("ready") })
-		main()
-		return
+		os.Exit(runCLI(root))
 	}
 
 	for _, tt := range []struct {

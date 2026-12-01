@@ -17,7 +17,8 @@ import (
 
 func TestInteractivePluginSignals(t *testing.T) {
 	if os.Getenv("TNNL_TEST_SIGNAL_COMMAND") == "1" {
-		cmd.RootCmd.AddCommand(&cobra.Command{
+		root := cmd.NewRootCommand()
+		root.AddCommand(&cobra.Command{
 			Use: "local-session",
 			RunE: func(c *cobra.Command, _ []string) error {
 				if os.Getenv("TNNL_TEST_SIGNAL_MODE") == "before-plugin" {
@@ -37,9 +38,8 @@ func TestInteractivePluginSignals(t *testing.T) {
 				})
 			},
 		})
-		os.Args = []string{"tnnl", "local-session"}
-		main()
-		os.Exit(0)
+		root.SetArgs([]string{"local-session"})
+		os.Exit(runCLI(root))
 	}
 
 	python, err := exec.LookPath("python3")

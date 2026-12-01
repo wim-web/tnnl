@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 
 	"github.com/wim-web/tnnl/cmd"
-	_ "github.com/wim-web/tnnl/cmd/update"
 )
 
 type releaseFiles string

@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/wim-web/tnnl/cmd"
 	"github.com/wim-web/tnnl/internal/buildinfo"
 	"golang.org/x/mod/semver"
 )
@@ -30,6 +29,16 @@ const (
 )
 
 type updateRunner func(context.Context, io.Writer) error
+
+// Deprecated: Use [NewCommand] for each invocation.
+var UpdateCmd = NewCommand()
+
+// NewCommand builds the update command.
+func NewCommand() *cobra.Command {
+	return newUpdateCommand(func(ctx context.Context, out io.Writer) error {
+		return productionUpdater().run(ctx, out)
+	})
+}
 
 func newUpdateCommand(run updateRunner) *cobra.Command {
 	return &cobra.Command{
@@ -48,10 +57,6 @@ func newUpdateCommand(run updateRunner) *cobra.Command {
 	}
 }
 
-var UpdateCmd = newUpdateCommand(func(ctx context.Context, out io.Writer) error {
-	return productionUpdater().run(ctx, out)
-})
-
 type release struct {
 	TagName         string
 	DownloadBaseURL string
@@ -64,10 +69,6 @@ type updater struct {
 	goarch         string
 	executablePath func() (string, error)
 	limits         updateLimits
-}
-
-func init() {
-	cmd.RootCmd.AddCommand(UpdateCmd)
 }
 
 func productionUpdater() updater {
