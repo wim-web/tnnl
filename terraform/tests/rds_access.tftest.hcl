@@ -46,3 +46,26 @@ run "private_mysql_through_demo_tasks" {
     error_message = "Only the demo ECS task security group may reach MySQL on TCP port 3306."
   }
 }
+
+run "port_forward_outputs" {
+  command = plan
+
+  override_resource {
+    target          = aws_db_instance.mysql
+    override_during = plan
+    values = {
+      address  = "demo.example.invalid"
+      port     = 3307
+      endpoint = "demo.example.invalid:3307"
+    }
+  }
+
+  assert {
+    condition = (
+      output.rds_address == "demo.example.invalid" &&
+      output.rds_port == 3307 &&
+      output.rds_endpoint == "demo.example.invalid:3307"
+    )
+    error_message = "The forwarding command takes the RDS address and port separately. The original endpoint output includes both."
+  }
+}
