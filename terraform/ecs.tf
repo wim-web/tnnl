@@ -72,7 +72,7 @@ resource "aws_ecs_service" "example" {
   depends_on = [aws_ecs_cluster_capacity_providers.example]
 }
 
-# IAMロールの作成（必要に応じて適切なポリシーを設定）
+# ECS はタスク実行ロール (executionRoleArn) を使い、awslogs でコンテナログを CloudWatch Logs に送信する。
 resource "aws_iam_role" "ecs_task_execution_role" {
   name = "ecsTaskExecutionRole-example"
 
@@ -93,7 +93,7 @@ resource "aws_iam_role_policy_attachment" "ecs_task_execution_role_policy" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-# タスク用IAMロールの作成 (タスクがAWSリソースにアクセスするためのロール)
+# タスク内の SSM エージェントはタスクロール (taskRoleArn) を使い、ECS Exec とポート転送のチャネルを開く。
 resource "aws_iam_role" "ecs_task_role" {
   name = "ecsTaskRole-example"
 
@@ -109,10 +109,10 @@ resource "aws_iam_role" "ecs_task_role" {
   })
 }
 
-# 必要に応じて、ここにタスクがアクセスするAWSリソースのポリシーをアタッチする
-resource "aws_iam_role_policy_attachment" "ecs_task_role_policy" {
-  role       = aws_iam_role.ecs_task_role.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+resource "aws_iam_role_policy" "ecs_task_role_policy" {
+  name   = "ecs-exec-channels"
+  role   = aws_iam_role.ecs_task_role.name
+  policy = file("${path.module}/ecs-exec-channels.json")
 }
 
 # CloudWatch Logs Groupの作成
