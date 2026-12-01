@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	gobuildinfo "debug/buildinfo"
 	"errors"
 	"fmt"
 	"io"
@@ -92,11 +93,18 @@ func (u updater) run(ctx context.Context, out io.Writer) error {
 	}
 
 	// Pin the original inode until the update has committed or aborted.
-	target, err := os.Open(executable)
+	target, err := os.OpenFile(executable, targetIdentityFlags, 0)
 	if err != nil {
 		return fmt.Errorf("open installed executable: %w", err)
 	}
 	defer target.Close()
+	original, err := target.Stat()
+	if err != nil {
+		return fmt.Errorf("stat installed executable: %w", err)
+	}
+	if !original.Mode().IsRegular() {
+		return fmt.Errorf("installed executable %q is not a regular file", executable)
+	}
 
 	current, err := currentVersion(ctx, executable)
 	if err != nil {
@@ -160,7 +168,7 @@ func (u updater) run(ctx context.Context, out io.Writer) error {
 	if err := verifyCandidateVersion(ctx, candidatePath, latest.TagName); err != nil {
 		return err
 	}
-	if err := installIfUnchanged(ctx, target, current, candidatePath); err != nil {
+	if err := installIfUnchanged(ctx, executable, original, current, candidatePath); err != nil {
 		return err
 	}
 
@@ -406,13 +414,38 @@ func compareUpdateVersions(current, latest string) (int, error) {
 }
 
 func currentVersion(ctx context.Context, exePath string) (string, error) {
-	if version, err := readBinaryVersion(ctx, exePath); err == nil {
-		return version, nil
-	} else if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return "", err
+	version, err := installedVersion(ctx, exePath)
+	if errors.Is(err, os.ErrNotExist) && ctx.Err() == nil {
+		// With no installation to inspect, report the running binary's version.
+		if _, statErr := os.Lstat(exePath); errors.Is(statErr, os.ErrNotExist) {
+			return normalizeVersion(buildinfo.Current()), nil
+		}
+	}
+	return version, err
+}
+
+func installedVersion(ctx context.Context, exePath string) (string, error) {
+	version, probeErr := readBinaryVersion(ctx, exePath)
+	if probeErr == nil || errors.Is(probeErr, context.Canceled) || errors.Is(probeErr, context.DeadlineExceeded) {
+		return version, probeErr
 	}
 
-	return normalizeVersion(buildinfo.Current()), nil
+	// Releases predating the version command can still be identified by the
+	// main module stamped by go install module@version.
+	const modulePath = "github.com/wim-web/tnnl"
+	info, err := gobuildinfo.ReadFile(exePath)
+	if err != nil {
+		return "", errors.Join(probeErr, fmt.Errorf("read installed Go build info: %w", err))
+	}
+	if info.Path != modulePath || info.Main.Path != modulePath || info.Main.Replace != nil || !semver.IsValid(info.Main.Version) {
+		return "", fmt.Errorf("%w (no installed %s module version)", probeErr, modulePath)
+	}
+	for _, setting := range info.Settings {
+		if setting.Key == "vcs.revision" {
+			return "", fmt.Errorf("%w (installed version was stamped from a local checkout)", probeErr)
+		}
+	}
+	return normalizeVersion(info.Main.Version), nil
 }
 
 func readBinaryVersion(ctx context.Context, exePath string) (string, error) {

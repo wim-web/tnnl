@@ -3,12 +3,16 @@ package update
 import (
 	"bytes"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"golang.org/x/mod/module"
+	"golang.org/x/mod/zip"
 )
 
 func TestUpdateInstalledTargetFiles(t *testing.T) {
@@ -20,13 +24,14 @@ func TestUpdateInstalledTargetFiles(t *testing.T) {
 	}
 
 	for _, tt := range []struct {
-		name, filename string
-		inTemp, linked bool
+		name, filename              string
+		inTemp, linked, executeOnly bool
 	}{
 		{name: "second installed copy", filename: "tnnl"},
 		{name: "renamed", filename: "my-tnnl"},
 		{name: "symlink to renamed", filename: "my-tnnl", linked: true},
 		{name: "ordinary temp directory", filename: "tnnl", inTemp: true},
+		{name: "execute-only", filename: "tnnl", executeOnly: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp, err := filepath.EvalSymlinks(t.TempDir())
@@ -50,11 +55,28 @@ func TestUpdateInstalledTargetFiles(t *testing.T) {
 			writeTargetFixture(t, other, versionScript("1.0.0"))
 			selfBefore := readTargetFixture(t, self)
 			otherBefore := readTargetFixture(t, other)
+			if tt.executeOnly {
+				if err := os.Chmod(self, 0o111); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			command := exec.CommandContext(t.Context(), launch, "update")
 			command.Env = append(os.Environ(), "TMPDIR="+tmp, "PATH="+filepath.Dir(other)+string(os.PathListSeparator)+dir)
 			if output, err := command.CombinedOutput(); err != nil {
 				t.Fatalf("update: %v\n%s", err, output)
+			}
+			if tt.executeOnly {
+				info, err := os.Stat(self)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Mode().Perm() != 0o111 {
+					t.Errorf("installed mode = %o, want 111", info.Mode().Perm())
+				}
+				if err := os.Chmod(self, 0o700); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if got := readTargetFixture(t, self); bytes.Equal(got, selfBefore) || !bytes.Equal(got, candidate) {
 				t.Errorf("launched executable %q was not replaced with the release", self)
@@ -90,10 +112,11 @@ exit "$status"
 	t.Setenv("PATH", toolsDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	for _, tt := range []struct {
-		name, target   string
-		onPath, update bool
+		name, target           string
+		onPath, update, legacy bool
 	}{
 		{name: "installed on PATH", target: "tnnl-v1", onPath: true, update: true},
+		{name: "go install v0.4.0 without version command", target: "tnnl", onPath: true, update: true, legacy: true},
 		{name: "no installation on PATH", target: "tnnl-v1"},
 		{name: "PATH link to Go build output", target: "go-build123/b001/exe/tnnl", onPath: true},
 	} {
@@ -105,7 +128,11 @@ exit "$status"
 			pathDir := t.TempDir()
 			entry := filepath.Join(pathDir, "tnnl")
 			target := filepath.Join(base, tt.target)
-			writeTargetFixture(t, target, versionScript("1.0.0"))
+			if tt.legacy {
+				installLegacyFixture(t, base)
+			} else {
+				writeTargetFixture(t, target, versionScript("1.0.0"))
+			}
 			if tt.onPath {
 				if err := os.Symlink(target, entry); err != nil {
 					t.Fatal(err)
@@ -126,6 +153,9 @@ exit "$status"
 			output, err := command.CombinedOutput()
 			if tt.update && err != nil {
 				t.Fatalf("go run update: %v\n%s", err, output)
+			}
+			if tt.legacy && string(output) != "updated: v0.4.0 -> v1.2.3\n" {
+				t.Errorf("go run update output = %q, want an update from v0.4.0", output)
 			}
 			if !tt.update {
 				self := string(readTargetFixture(t, filepath.Join(base, "self.path")))
@@ -148,6 +178,39 @@ exit "$status"
 				}
 			}
 		})
+	}
+}
+
+// Install a versioned main module from a file-only Go proxy. Like v0.4.0,
+// the fixture exits unsuccessfully when invoked with the version subcommand.
+func installLegacyFixture(t *testing.T, binDir string) {
+	t.Helper()
+	mod := module.Version{Path: "github.com/wim-web/tnnl", Version: "v0.4.0"}
+	src, proxy := t.TempDir(), t.TempDir()
+	goMod := []byte("module " + mod.Path + "\n\ngo 1.22\n")
+	writeTargetFixture(t, filepath.Join(src, "go.mod"), goMod)
+	writeTargetFixture(t, filepath.Join(src, "main.go"), []byte("package main\nimport \"os\"\nfunc main() { os.Exit(1) }\n"))
+	base := filepath.Join(proxy, mod.Path, "@v", mod.Version)
+	writeTargetFixture(t, filepath.Join(filepath.Dir(base), "list"), []byte(mod.Version+"\n"))
+	writeTargetFixture(t, base+".mod", goMod)
+	writeTargetFixture(t, base+".info", []byte(`{"Version":"v0.4.0","Time":"2024-01-01T00:00:00Z"}`))
+	archive, err := os.Create(base + ".zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zipErr := zip.CreateFromDir(archive, mod, src)
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if zipErr != nil {
+		t.Fatal(zipErr)
+	}
+	command := exec.CommandContext(t.Context(), "go", "install", "-modcacherw", mod.String())
+	proxyURL := url.URL{Scheme: "file", Path: proxy}
+	command.Env = append(os.Environ(), "GOPROXY="+proxyURL.String(), "GOSUMDB=off", "GONOPROXY=none",
+		"GOMODCACHE="+t.TempDir(), "GOBIN="+binDir, "GOTOOLCHAIN=local")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("install legacy fixture: %v\n%s", err, output)
 	}
 }
 

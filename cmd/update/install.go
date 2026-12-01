@@ -41,48 +41,34 @@ func verifyCandidateVersion(ctx context.Context, candidatePath, releaseTag strin
 	return nil
 }
 
-func installIfUnchanged(ctx context.Context, target *os.File, version, candidatePath string) error {
-	return replaceExecutable(target.Name(), candidatePath, func(staged, dest string) error {
-		unlock, err := lockUpdateTarget(ctx, target)
-		if err != nil {
-			return fmt.Errorf("lock installed executable: %w", err)
+func installIfUnchanged(ctx context.Context, path string, original os.FileInfo, version, candidatePath string) error {
+	return replaceExecutable(ctx, path, candidatePath, func(dest string) (os.FileInfo, error) {
+		if _, err := checkInstalledIdentity(dest, original); err != nil {
+			return nil, err
 		}
-		defer unlock()
-
-		original, err := target.Stat()
+		installed, err := installedVersion(ctx, dest)
 		if err != nil {
-			return err
-		}
-		// After another updater renames over the target, a waiter still locks the old inode.
-		if err := checkInstalledIdentity(dest, original); err != nil {
-			return err
-		}
-		installed, err := readBinaryVersion(ctx, dest)
-		if err != nil {
-			return fmt.Errorf("recheck installed version: %w", err)
+			return nil, fmt.Errorf("recheck installed version: %w", err)
 		}
 		if installed != version {
-			return fmt.Errorf("installed version changed from %s to %s during update, retry", version, installed)
+			return nil, fmt.Errorf("installed version changed from %s to %s during update, retry", version, installed)
 		}
-		if err := checkInstalledIdentity(dest, original); err != nil {
-			return err
-		}
-		return os.Rename(staged, dest)
+		return checkInstalledIdentity(dest, original)
 	})
 }
 
-func checkInstalledIdentity(path string, original os.FileInfo) error {
+func checkInstalledIdentity(path string, original os.FileInfo) (os.FileInfo, error) {
 	atPath, err := os.Lstat(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !os.SameFile(original, atPath) {
-		return errors.New("installed executable changed during update, retry")
+		return nil, errors.New("installed executable changed during update, retry")
 	}
-	return nil
+	return atPath, nil
 }
 
-func replaceExecutable(currentPath, newBinaryPath string, rename func(string, string) error) error {
+func replaceExecutable(ctx context.Context, currentPath, newBinaryPath string, installedInfo func(string) (os.FileInfo, error)) error {
 	candidate, err := os.Open(newBinaryPath)
 	if err != nil {
 		return fmt.Errorf("open candidate executable: %w", err)
@@ -106,20 +92,32 @@ func replaceExecutable(currentPath, newBinaryPath string, rename func(string, st
 	if _, err := io.Copy(replacement, candidate); err != nil {
 		return fmt.Errorf("copy candidate executable: %w", err)
 	}
-	currentInfo, err := os.Stat(currentPath)
+	if err := replacement.Sync(); err != nil {
+		return fmt.Errorf("sync replacement executable: %w", err)
+	}
+
+	lock, err := lockUpdateTarget(ctx, currentPath)
 	if err != nil {
-		return fmt.Errorf("stat current executable: %w", err)
+		return fmt.Errorf("lock installed executable: %w", err)
+	}
+	defer lock.Close()
+	currentInfo, err := installedInfo(currentPath)
+	if err != nil {
+		return fmt.Errorf("inspect current executable: %w", err)
+	}
+	if err := preserveOwner(replacement, currentInfo); err != nil {
+		return fmt.Errorf("set replacement executable ownership: %w", err)
 	}
 	if err := replacement.Chmod(currentInfo.Mode().Perm()); err != nil {
 		return fmt.Errorf("set replacement executable mode: %w", err)
 	}
 	if err := replacement.Sync(); err != nil {
-		return fmt.Errorf("sync replacement executable: %w", err)
+		return fmt.Errorf("sync replacement executable metadata: %w", err)
 	}
 	if err := replacement.Close(); err != nil {
 		return fmt.Errorf("close replacement executable: %w", err)
 	}
-	if err := rename(replacementPath, currentPath); err != nil {
+	if err := os.Rename(replacementPath, currentPath); err != nil {
 		return fmt.Errorf("replace executable (%s): %w", currentPath, err)
 	}
 	committed = true

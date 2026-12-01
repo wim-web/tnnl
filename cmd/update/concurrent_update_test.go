@@ -48,16 +48,11 @@ func TestUpdateCommitLocksOnlyItsTarget(t *testing.T) {
 	const targetEnv = "TNNL_TEST_CHECK_UPDATE_LOCK"
 	if path := os.Getenv(targetEnv); path != "" {
 		tryLock := func(path string) error {
-			file, err := os.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer file.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 			defer cancel()
-			unlock, err := lockUpdateTarget(ctx, file)
+			lock, err := lockUpdateTarget(ctx, path)
 			if err == nil {
-				unlock()
+				lock.Close()
 			}
 			return err
 		}
@@ -140,6 +135,92 @@ func TestUpdateRequiresReadableVersionAtCommit(t *testing.T) {
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != unavailable {
 		t.Fatalf("installed file = %q, want original contents (error %v)", got, err)
+	}
+}
+
+func TestUpdateRejectsTargetSymlinkCreatedDuringRecheck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), binaryName)
+	const script = `#!/bin/sh
+if [ "$TNNL_TEST_LINK_TARGET" = yes ]; then
+    mv "$0" "$0.saved" && ln -s "$0.saved" "$0" || exit 1
+fi
+echo 1.0.0
+`
+	writeTargetFixture(t, path, []byte(script))
+	release := localRelease(t, path, "1.2.3", func() { t.Setenv("TNNL_TEST_LINK_TARGET", "yes") })
+	if err := release.run(t.Context(), io.Discard); err == nil {
+		t.Error("update replaced a target that became a symlink during the version recheck")
+	}
+	if got, err := os.Readlink(path); err != nil || got != path+".saved" {
+		t.Errorf("installed link = %q, %v, want %q", got, err, path+".saved")
+	}
+}
+
+func TestUpdatePreservesChmodDuringVersionRecheck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), binaryName)
+	const script = `#!/bin/sh
+if [ "$TNNL_TEST_RESTRICT_MODE" = yes ]; then
+    chmod 700 "$0" || exit 1
+fi
+echo 1.0.0
+`
+	writeTargetFixture(t, path, []byte(script))
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release := localRelease(t, path, "1.2.3", func() { t.Setenv("TNNL_TEST_RESTRICT_MODE", "yes") })
+	if err := release.run(t.Context(), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	assertInstalledVersion(t, path, "1.2.3")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o700 {
+		t.Errorf("installed mode = %o after chmod 700 during recheck", got)
+	}
+}
+
+func TestUpdateLockSurvivesTargetRename(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, binaryName)
+	writeInstalledVersion(t, path, "1.0.0")
+	lock, err := lockUpdateTarget(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+
+	newPath := filepath.Join(dir, "new")
+	writeInstalledVersion(t, newPath, "2.0.0")
+	if err := os.Rename(newPath, path); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	competing, err := lockUpdateTarget(ctx, path)
+	if err == nil {
+		competing.Close()
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("competing lock after target rename = %v, want deadline exceeded", err)
+	}
+}
+
+func TestUpdateRejectsSidecarSymlink(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, binaryName)
+	writeInstalledVersion(t, path, "1.0.0")
+	if err := os.Symlink("missing", filepath.Join(dir, ".tnnl.update.lock")); err != nil {
+		t.Fatal(err)
+	}
+	if err := localRelease(t, path, "1.2.3", nil).run(t.Context(), io.Discard); err == nil {
+		t.Error("update succeeded with symlink at lock path")
+	}
+	assertInstalledVersion(t, path, "1.0.0")
+	if _, err := os.Lstat(filepath.Join(dir, "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("lock symlink destination stat = %v, want absent", err)
 	}
 }
 

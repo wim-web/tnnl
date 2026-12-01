@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -80,9 +81,20 @@ func TestUpdateSizeLimits(t *testing.T) {
 			if !bytes.Equal(after.content, wantInstalled) {
 				t.Errorf("installed executable = %q, want %q", after.content, wantInstalled)
 			}
+			wantNames := []string{binaryName}
+			if tt.wantStage == "" {
+				wantNames = []string{".tnnl.update.lock", binaryName}
+			}
 			entries, err := os.ReadDir(dir)
-			if err != nil || len(entries) != 1 || entries[0].Name() != binaryName {
-				t.Errorf("executable directory after update = %v, %v, want only %s", entries, err, binaryName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, entry := range entries {
+				names = append(names, entry.Name())
+			}
+			if !slices.Equal(names, wantNames) {
+				t.Errorf("executable directory after update = %v, want %v", names, wantNames)
 			}
 		})
 	}

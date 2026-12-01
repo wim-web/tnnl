@@ -8,6 +8,14 @@ import (
 	"os"
 )
 
-func lockUpdateTarget(context.Context, *os.File) (func(), error) {
-	return nil, errors.New("self-update is supported on Darwin and Linux")
+const targetIdentityFlags = os.O_RDONLY
+
+var errUnsupported = errors.New("self-update is supported on Darwin and Linux")
+
+func lockUpdateTarget(context.Context, string) (*os.File, error) {
+	return nil, errUnsupported
+}
+
+func preserveOwner(*os.File, os.FileInfo) error {
+	return errUnsupported
 }
