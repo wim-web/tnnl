@@ -36,6 +36,25 @@ tnnl exec --help
 ビルド済みバイナリは[GitHub Releases](https://github.com/wim-web/tnnl/releases)からも
 ダウンロードできます。対応対象はDarwin/Linuxのamd64/arm64です。
 
+### Terraform サンプルの MySQL に接続する
+
+`terraform/` の RDS インスタンスは、デモ ECS タスクのセキュリティグループからのみ
+TCP 3306 への接続を受け付けます。サンプルの作成後、リポジトリのルートで次を実行し、
+`example-cluster` のタスクと `example-container` を選びます。
+
+~~~bash
+rds_endpoint=$(terraform -chdir=terraform output -raw rds_endpoint)
+tnnl remoteportforward --host "${rds_endpoint%:*}" --remote-port 3306 --local-port 13306
+~~~
+
+RDS が `admin` のパスワードを生成し、Secrets Manager に保存します。RDS コンソールで
+DB インスタンス `example` の設定を開き、マスター認証情報の ARN から現在のパスワードを
+確認します。別のターミナルで次を実行し、プロンプトにパスワードを入力します。
+
+~~~bash
+mysql --host=127.0.0.1 --port=13306 --user=admin --password
+~~~
+
 ## SSMエンドポイント
 
 ECS Execとポートフォワードでは、SSMクライアントが選んだカスタムURLをプラグインに渡します。
