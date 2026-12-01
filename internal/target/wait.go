@@ -92,12 +92,16 @@ func (r *Resolver) WaitForEligibleTasks(
 		if len(tasks) > 0 {
 			return tasks, nil
 		}
-		if maxWait == 0 || !clock.Now().Before(deadline) {
+		remaining := deadline.Sub(clock.Now())
+		if maxWait == 0 || remaining <= 0 {
 			return nil, noEligibleTasksError(cluster, service, maxWait)
 		}
 
-		remaining := deadline.Sub(clock.Now())
 		delay := min(eligibleTasksPollInterval, remaining)
+		if firstLookup && maxWait <= eligibleTasksPollInterval {
+			// Leave half the remaining budget for a second lookup.
+			delay -= delay / 2
+		}
 		if err := clock.Sleep(waitCtx, delay); err != nil {
 			if parentErr := ctx.Err(); parentErr != nil {
 				return nil, fmt.Errorf("wait for eligible ECS task: %w", parentErr)

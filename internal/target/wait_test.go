@@ -319,10 +319,10 @@ func TestWaitForEligibleTasks(t *testing.T) {
 
 		_, err := NewResolver(client).WaitForEligibleTasks(context.Background(), "boundary", "", 2*time.Second, clock)
 		assertNoEligibleTasksError(t, err, "boundary", "2s", "eligible", "ready")
-		if calls := len(client.listContexts); calls != 1 {
-			t.Fatalf("EligibleTasks lookup count = %d, want 1", calls)
+		if calls := len(client.listContexts); calls != 2 {
+			t.Fatalf("EligibleTasks lookup count = %d, want 2", calls)
 		}
-		if wantSleeps := []time.Duration{2 * time.Second}; !reflect.DeepEqual(clock.sleeps, wantSleeps) {
+		if wantSleeps := []time.Duration{time.Second, time.Second}; !reflect.DeepEqual(clock.sleeps, wantSleeps) {
 			t.Fatalf("Sleep durations = %v, want %v", clock.sleeps, wantSleeps)
 		}
 	})
