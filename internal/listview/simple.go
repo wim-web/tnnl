@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -98,13 +99,40 @@ func (d itemDelegate) Render(w io.Writer, m list.Model, index int, listItem list
 }
 
 type model struct {
-	list     list.Model
-	choice   string
-	quitting bool
+	list           list.Model
+	filterRevision uint64
+	choice         string
+	quitting       bool
 }
 
 func (m model) Init() tea.Cmd {
 	return nil
+}
+
+type filterMatches struct {
+	revision uint64
+	matches  list.FilterMatchesMsg
+}
+
+// Bubbles may batch a filter command with a cursor blink. Only matches need a revision.
+func tagFilterMatches(revision uint64, cmd tea.Cmd) tea.Cmd {
+	if cmd == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		switch msg := cmd().(type) {
+		case list.FilterMatchesMsg:
+			return filterMatches{revision, msg}
+		case tea.BatchMsg:
+			batch := make(tea.BatchMsg, len(msg))
+			for i, child := range msg {
+				batch[i] = tagFilterMatches(revision, child)
+			}
+			return batch
+		default:
+			return msg
+		}
+	}
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -113,8 +141,30 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.list.SetWidth(msg.Width)
 		return m, nil
 
+	case filterMatches:
+		if m.list.SettingFilter() && msg.revision == m.filterRevision {
+			m.list, _ = m.list.Update(msg.matches)
+		}
+		return m, nil
+
+	case list.FilterMatchesMsg:
+		return m, nil
+
 	case tea.KeyMsg:
-		switch keypress := msg.String(); keypress {
+		keypress := msg.String()
+		press, pressed := msg.(tea.KeyPressMsg)
+		if pressed && m.list.SettingFilter() &&
+			(keypress == "enter" || key.Matches(press, m.list.KeyMap.AcceptWhileFiltering)) {
+			if query := m.list.FilterValue(); query == "" {
+				m.list.ResetFilter()
+			} else {
+				// Resolve the submitted query even if its preview is still in flight.
+				m.list.SetFilterText(query)
+				m.list.FilterInput.Blur()
+			}
+			return m, nil
+		}
+		switch keypress {
 		case "ctrl+c", "q":
 			if m.list.FilterState() == list.Filtering {
 				break
@@ -123,6 +173,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 
 		case "enter":
+			if !pressed || press.IsRepeat {
+				return m, nil
+			}
 			i, ok := m.list.SelectedItem().(item)
 			if !ok {
 				return m, nil
@@ -132,8 +185,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	wasEditing := m.list.SettingFilter()
+	previousQuery := m.list.FilterValue()
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
+	if query := m.list.FilterValue(); m.list.SettingFilter() && (!wasEditing || query != previousQuery) {
+		m.filterRevision++
+		// The command holds a shallow copy of FilterInput. Give later edits their own buffer.
+		m.list.FilterInput.SetValue(query)
+		cmd = tagFilterMatches(m.filterRevision, cmd)
+	}
 	return m, cmd
 }
 
