@@ -52,7 +52,7 @@ jobs:
         with:
           aqua_version: v2.66.1
           enable_aqua_install: true
-          aqua_opts: ""
+          packages: go goreleaser
 
       - name: Build without publishing
         run: goreleaser release --clean --skip=publish

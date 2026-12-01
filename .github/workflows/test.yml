@@ -29,7 +29,7 @@ jobs:
         with:
           aqua_version: v2.66.1
           enable_aqua_install: true
-          aqua_opts: ""
+          packages: go
 
       - name: Download Go modules
         run: go mod download
@@ -70,7 +70,7 @@ jobs:
         with:
           aqua_version: v2.66.1
           enable_aqua_install: true
-          aqua_opts: ""
+          packages: actionlint goreleaser
 
       - name: Validate workflows
         run: actionlint
