@@ -73,7 +73,7 @@ func TestMakeInputFileWriteFailure(t *testing.T) {
 		t.Fatalf("retry without force: %v", err)
 	}
 	var got ExecInput
-	if err := ReadInputFile(&got, path); err != nil || got != want {
+	if err := ReadInputFile(t.Context(), &got, path); err != nil || got != want {
 		t.Fatalf("read template after retry = %+v, %v, want %+v", got, err, want)
 	}
 }
@@ -135,7 +135,7 @@ func TestMakeInputFileForceReplacesOnlyTheNamedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got ExecInput
-	if err := ReadInputFile(&got, path); err != nil || got.Cmd != "sh" {
+	if err := ReadInputFile(t.Context(), &got, path); err != nil || got.Cmd != "sh" {
 		t.Fatalf("read replacement = %+v, %v, want command sh", got, err)
 	}
 	data, err := os.ReadFile(alias)

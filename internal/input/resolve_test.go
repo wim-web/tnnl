@@ -13,7 +13,7 @@ func TestResolveExecPrecedence(t *testing.T) {
 	command := "zsh"
 	var wait int64
 
-	got, err := ResolveExec(path, ExecOverrides{Command: &command, Wait: &wait})
+	got, err := ResolveExec(t.Context(), path, ExecOverrides{Command: &command, Wait: &wait})
 	if err != nil {
 		t.Fatalf("ResolveExec() error = %v", err)
 	}
@@ -29,7 +29,7 @@ func TestResolveExecPrecedence(t *testing.T) {
 }
 
 func TestResolveExecUsesDefaultWithoutFileOrOverride(t *testing.T) {
-	got, err := ResolveExec("", ExecOverrides{})
+	got, err := ResolveExec(t.Context(), "", ExecOverrides{})
 	if err != nil {
 		t.Fatalf("ResolveExec() error = %v", err)
 	}
@@ -43,7 +43,7 @@ func TestResolveExecUsesDefaultWithoutFileOrOverride(t *testing.T) {
 func TestResolveExecUsesNormalizedFileValuesWithoutOverrides(t *testing.T) {
 	path := writeResolveFixture(t, "exec.json", `{"cluster":" cluster ","service":" service ","command":" bash -l ","wait":20}`)
 
-	got, err := ResolveExec(path, ExecOverrides{})
+	got, err := ResolveExec(t.Context(), path, ExecOverrides{})
 	if err != nil {
 		t.Fatalf("ResolveExec() error = %v", err)
 	}
@@ -61,7 +61,7 @@ func TestResolveExecUsesNormalizedFileValuesWithoutOverrides(t *testing.T) {
 func TestResolveExecPropagatesStrictInputFileError(t *testing.T) {
 	path := writeResolveFixture(t, "exec.json", `{"command":"sh","commnad":"bash"}`)
 
-	got, err := ResolveExec(path, ExecOverrides{})
+	got, err := ResolveExec(t.Context(), path, ExecOverrides{})
 	if err == nil {
 		t.Fatal("ResolveExec() error = nil, want strict input-file error")
 	}
@@ -85,7 +85,7 @@ func TestResolvePortForwardAppliesExplicitOverridesAndNormalizes(t *testing.T) {
 	targetPort := " 443 "
 	localPort := " "
 
-	got, err := ResolvePortForward(path, PortForwardOverrides{
+	got, err := ResolvePortForward(t.Context(), path, PortForwardOverrides{
 		TargetPort: &targetPort,
 		LocalPort:  &localPort,
 	})
@@ -110,7 +110,7 @@ func TestResolvePortForwardUsesFileValuesAndPreservesDefaultLocalPort(t *testing
 		"target_port_number":" 80 "
 	}`)
 
-	got, err := ResolvePortForward(path, PortForwardOverrides{})
+	got, err := ResolvePortForward(t.Context(), path, PortForwardOverrides{})
 	if err != nil {
 		t.Fatalf("ResolvePortForward() error = %v", err)
 	}
@@ -126,7 +126,7 @@ func TestResolvePortForwardUsesFileValuesAndPreservesDefaultLocalPort(t *testing
 }
 
 func TestResolvePortForwardDefaultFailsRequiredTargetValidation(t *testing.T) {
-	got, err := ResolvePortForward("", PortForwardOverrides{})
+	got, err := ResolvePortForward(t.Context(), "", PortForwardOverrides{})
 	if err == nil || !strings.Contains(err.Error(), "target port is required") {
 		t.Fatalf("ResolvePortForward() error = %v, want target-port requirement", err)
 	}
@@ -139,7 +139,7 @@ func TestResolvePortForwardReturnsZeroValueOnValidationError(t *testing.T) {
 	targetPort := "abc"
 	localPort := "0"
 
-	got, err := ResolvePortForward("", PortForwardOverrides{
+	got, err := ResolvePortForward(t.Context(), "", PortForwardOverrides{
 		TargetPort: &targetPort,
 		LocalPort:  &localPort,
 	})
@@ -168,7 +168,7 @@ func TestResolveRemotePortForwardAppliesExplicitOverridesAndNormalizes(t *testin
 	localPort := " "
 	host := " new.example.com "
 
-	got, err := ResolveRemotePortForward(path, RemotePortForwardOverrides{
+	got, err := ResolveRemotePortForward(t.Context(), path, RemotePortForwardOverrides{
 		RemotePort: &remotePort,
 		LocalPort:  &localPort,
 		Host:       &host,
@@ -197,7 +197,7 @@ func TestResolveRemotePortForwardUsesNormalizedFileValues(t *testing.T) {
 		"host":" example.com "
 	}`)
 
-	got, err := ResolveRemotePortForward(path, RemotePortForwardOverrides{})
+	got, err := ResolveRemotePortForward(t.Context(), path, RemotePortForwardOverrides{})
 	if err != nil {
 		t.Fatalf("ResolveRemotePortForward() error = %v", err)
 	}
@@ -214,7 +214,7 @@ func TestResolveRemotePortForwardUsesNormalizedFileValues(t *testing.T) {
 }
 
 func TestResolveRemotePortForwardDefaultJoinsRequiredValidationErrors(t *testing.T) {
-	got, err := ResolveRemotePortForward("", RemotePortForwardOverrides{})
+	got, err := ResolveRemotePortForward(t.Context(), "", RemotePortForwardOverrides{})
 	if err == nil {
 		t.Fatal("ResolveRemotePortForward() error = nil, want required-field errors")
 	}
@@ -233,7 +233,7 @@ func TestResolveRemotePortForwardReturnsZeroValueOnValidationError(t *testing.T)
 	localPort := "0"
 	host := " "
 
-	got, err := ResolveRemotePortForward("", RemotePortForwardOverrides{
+	got, err := ResolveRemotePortForward(t.Context(), "", RemotePortForwardOverrides{
 		RemotePort: &remotePort,
 		LocalPort:  &localPort,
 		Host:       &host,

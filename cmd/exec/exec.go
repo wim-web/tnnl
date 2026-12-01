@@ -49,7 +49,7 @@ func newExecCommand(run execRunner) *cobra.Command {
 				overrides.Wait = &value
 			}
 
-			resolved, err := input.ResolveExec(path, overrides)
+			resolved, err := input.ResolveExec(cmd.Context(), path, overrides)
 			if err != nil {
 				return err
 			}

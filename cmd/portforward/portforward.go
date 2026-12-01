@@ -50,7 +50,7 @@ func newPortforwardCommand(run portforwardRunner) *cobra.Command {
 				overrides.LocalPort = &value
 			}
 
-			resolved, err := input.ResolvePortForward(path, overrides)
+			resolved, err := input.ResolvePortForward(cmd.Context(), path, overrides)
 			if err != nil {
 				return err
 			}

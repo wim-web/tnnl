@@ -23,8 +23,13 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect input file %q: %w", path, err)
 	}
-	if existing != nil && !force {
-		return fmt.Errorf("create input file %q: %w", path, os.ErrExist)
+	if existing != nil {
+		if !force {
+			return fmt.Errorf("create input file %q: %w", path, os.ErrExist)
+		}
+		if !existing.Mode().IsRegular() {
+			return fmt.Errorf("replace input file %q: destination must be a regular file", path)
+		}
 	}
 	dir, _ := filepath.Split(path)
 	if dir == "" {
@@ -79,14 +84,8 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 	return nil
 }
 
-func ReadInputFile(v any, path string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("open input file %q: %w", path, err)
-	}
-	defer file.Close()
-
-	decoder := json.NewDecoder(file)
+func decodeInputFile(v any, path string, reader io.Reader) error {
+	decoder := json.NewDecoder(reader)
 	var document json.RawMessage
 	if err := decoder.Decode(&document); err != nil {
 		return fmt.Errorf("decode input file %q: %w", path, err)
@@ -96,7 +95,7 @@ func ReadInputFile(v any, path string) error {
 	}
 
 	var extra any
-	err = decoder.Decode(&extra)
+	err := decoder.Decode(&extra)
 	if err == nil {
 		return fmt.Errorf("decode input file %q: expected exactly one JSON document", path)
 	}

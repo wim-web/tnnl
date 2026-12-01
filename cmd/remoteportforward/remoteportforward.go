@@ -58,7 +58,7 @@ func newRemotePortforwardCommand(run remotePortforwardRunner) *cobra.Command {
 				overrides.Host = &value
 			}
 
-			resolved, err := input.ResolveRemotePortForward(path, overrides)
+			resolved, err := input.ResolveRemotePortForward(cmd.Context(), path, overrides)
 			if err != nil {
 				return err
 			}
