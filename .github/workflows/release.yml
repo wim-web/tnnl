@@ -155,24 +155,33 @@ jobs:
           }
           remote_assets() {
             gh api --paginate --slurp "$release/assets?per_page=100" |
-              jq -c '[.[][] | {name, digest}] | sort_by(.name)'
+              jq -c '[.[][] | {id, name, digest}] | sort_by(.name)'
           }
 
           upload_url=$(draft_upload_url)
           expected=$(sha256sum tnnl_{darwin,linux}_{amd64,arm64}.tar.gz checksums.txt |
             jq -Rnc '[inputs | split("  ") | {name: .[1], digest: ("sha256:" + .[0])}] | sort_by(.name)')
           remote=$(remote_assets)
-          missing=$(jq -nr --argjson expected "$expected" --argjson remote "$remote" '
-            if ($remote - $expected) != [] then error("Unexpected or stale draft assets: \($remote - $expected)")
-            else ($expected - $remote)[].name end')
-          while IFS= read -r name; do
+          changes=$(jq -nr --argjson expected "$expected" --argjson remote "$remote" '
+            (($remote | map(.name)) - ($expected | map(.name))) as $extra |
+            if $extra != [] then error("Unexpected draft assets: \($extra)") else
+              $expected[] as $want |
+              ([$remote[] | select(.name == $want.name)] | first) as $old |
+              select($old.digest != $want.digest) | [$want.name, $old.id] | @tsv
+            end')
+          while IFS=$'\t' read -r name old_id; do
             [[ -n "$name" ]] || continue
+            if [[ -n "$old_id" ]]; then
+              # A rebuild of the same commit can give the archive a new timestamp.
+              draft_upload_url >/dev/null
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$old_id" --silent
+            fi
             curl --fail --silent --show-error --output /dev/null \
               --header "Authorization: Bearer $GH_TOKEN" --header "Content-Type: application/octet-stream" \
               --data-binary "@$name" "$upload_url?name=$name"
-          done <<< "$missing"
+          done <<< "$changes"
 
-          remote=$(remote_assets)
+          remote=$(remote_assets | jq -c 'map({name, digest})')
           if [[ "$remote" != "$expected" ]]; then
             echo "Draft assets differ from the five verified files. Remote assets: $remote" >&2
             exit 1

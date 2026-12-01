@@ -45,12 +45,19 @@ class ReleaseDraftTest < Minitest::Test
             Dir.chdir(ARGV.first)
             assets = Dir.children(".").sort.map do |name|
               digest = "sha256:" + Digest::SHA256.file(name).hexdigest
-              {name: name, digest: ENV["NO_DIGEST"] == name ? nil : digest}
+              {id: File.stat(name).ino, name: name, digest: ENV["NO_DIGEST"] == name ? nil : digest}
             end
             puts assets.each_slice(2).to_a.to_json
           ' "$FIXTURE/assets"
           ;;
         'api --method')
+          if [[ "$3" == DELETE ]]; then
+            [[ "$4" =~ ^repos/$GITHUB_REPOSITORY/releases/assets/([0-9]+)$ ]] || return 1
+            local id="${BASH_REMATCH[1]}"
+            jq -e '.draft == true' "$release" >/dev/null || return 1
+            ruby -e 'Dir.chdir(ARGV[0]); name = Dir.children(".").find { |n| File.stat(n).ino == Integer(ARGV[1]) }; File.unlink(name)' "$FIXTURE/assets" "$id"
+            return
+          fi
           [[ "$3" == PATCH && "$4" == "$endpoint" && " $* " == *" -F draft=false "* ]] || return 1
           [[ " $* " == *" -f make_latest=legacy "* ]] || { echo "lost version ordering"; return 1; }
           [[ "$FAIL_AT" != publish ]] || { echo "fixture publish failure"; return 1; }
@@ -157,17 +164,30 @@ class ReleaseDraftTest < Minitest::Test
     assert_equal "v1.2.4", read("latest").strip
   end
 
-  def test_rejects_extra_stale_and_undigested_assets_without_mutating_them
-    ["obsolete.tar.gz", "tnnl_linux_arm64.tar.gz", "checksums.txt"].each do |name|
-      write("assets/#{name}", "stale")
-      assert_includes publish, "Unexpected or stale draft assets"
-      assert_equal [name], remote_files
-      assert_equal "stale", read("assets/#{name}")
-      File.unlink("#{@dir}/assets/#{name}")
-    end
-    write("assets/checksums.txt", read("dist/checksums.txt"))
-    assert_includes publish("NO_DIGEST" => "checksums.txt"), "Unexpected or stale draft assets"
+  def test_extra_asset_blocks_all_changes
+    write("assets/obsolete.tar.gz", "extra")
+    write("assets/checksums.txt", "previous build")
+    assert_includes publish, "Unexpected draft assets"
+    assert_equal "extra", read("assets/obsolete.tar.gz")
+    assert_equal "previous build", read("assets/checksums.txt")
     assert_empty read("uploads")
+    assert_still_draft
+  end
+
+  def test_fresh_build_replaces_only_outdated_files_of_the_selected_draft
+    archive = "tnnl_linux_arm64.tar.gz"
+    FILES.each { |name| write("assets/#{name}", read("dist/#{name}")) }
+    write("dist/#{archive}", "rebuilt at a later time")
+    write("dist/checksums.txt", "checksums of the new build")
+    assert_nil publish
+    assert_equal [archive, "checksums.txt"].sort, read("uploads").lines.map(&:chomp).sort
+    FILES.each { |name| assert_equal read("dist/#{name}"), read("assets/#{name}") }
+    assert_equal false, release.fetch("draft")
+  end
+
+  def test_missing_remote_digest_prevents_publication
+    write("assets/checksums.txt", read("dist/checksums.txt"))
+    assert_includes publish("NO_DIGEST" => "checksums.txt"), "differ from the five verified files"
     assert_still_draft
   end
 
