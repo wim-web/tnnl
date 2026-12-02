@@ -3,6 +3,7 @@ ci-step,.github/workflows/release.yml,50,Install pinned tools
 ci-step,.github/workflows/release.yml,57,Build without publishing
 ci-step,.github/workflows/release.yml,62,Verify checksums and version
 ci-step,.github/workflows/release.yml,67,Publish the verified files
+ci-step,.github/workflows/terraform.yml,33,Check the demo and its mock plans
 ci-step,.github/workflows/test.yml,27,Install pinned tools
 ci-step,.github/workflows/test.yml,34,Download Go modules
 ci-step,.github/workflows/test.yml,37,Build with the minimum Go version
@@ -982,6 +983,7 @@ go-declaration,pkg/port/available_test.go,71,TestAvailablePortPreservesCloseErro
 go-declaration,pkg/port/available_test.go,92,TestAvailablePortIsReleasedBeforeReturn
 go-declaration,plugin_signals_unix_test.go,18,TestInteractivePluginSignals
 sha256,.github/workflows/release.yml,,fa3e4a4d3a23f8d9bdb93deebf680dcfeb7ad7c168331a7dc08b4d213e62dc77
+sha256,.github/workflows/terraform.yml,,81fd081f03c993e626dcc80db29d7cca53515c2ed5bdc19dc390af96f6c16430
 sha256,.github/workflows/test.yml,,70ca8a4b96ff1d254f71c19728d3cd7ad36752a671e0647413c8f220db704d48
 sha256,cmd/exec/exec.go,,7d5f65ab276086758f2229a41adc4268dbb764cfe3602987db792c89fc74bbaf
 sha256,cmd/exec/exec_test.go,,dafd3a3ce280a313541ce06e66b28a818a39c66136baff16b43279cb4a7f6be4
@@ -1116,10 +1118,15 @@ sha256,script/test-inventory.sh,,aef2ed3f0ccec60f77ee467e334246514fd77b345f45597
 sha256,script/test-inventory_test.sh,,6ad21ef0f551322b527151b2fa302969a97d8a347be058e76c0158823990f7b7
 sha256,script/verify-release-artifacts.sh,,69670e35de7e48b11604d3fcb6a64eee5b7877137fd290fc18776743e9bc8ae5
 sha256,script/verify-release-artifacts_test.sh,,99d0918cda6c6835592574b7ca4511ae20b27dae2ec2940968795fe634fcf209
-sha256,terraform/ecs.tf,,c812958271f32b4f5e00d6ba8189e60201c9c1088bd161996efb94f67d745165
-sha256,terraform/main.tf,,0748d818287fb9840a851a7db9ab5d2e2361897a983eb487dfa8207cee190356
+sha256,terraform/ecs.tf,,59ff70bb2ba58c30c9b7a267b296245dbb762151e6dcd807b0c2ac0d8ffca93d
+sha256,terraform/main.tf,,aa98e97e09cd3f714d25a9e7bcac4ba3350580988ee1949dd1210842d5ad84a1
 sha256,terraform/network.tf,,d7604e4651bf517bc401861e96542a700b078ebbc3d66494103e2b6ad171a2ea
-sha256,terraform/rds.tf,,7a8262c1c0aa2e8cdde49615b8291eed55373f54f1f50523d1e594425682c29c
+sha256,terraform/rds.tf,,515ea47ce06c6d8d7e20feaeea5c6e1af0c07951e1800b1a4f2793f4b6cffa6b
+sha256,terraform/tests/demo_spot.tftest.hcl,,1548fa0c12885de0e7a7df17c61a71eadb7272263dbabb70a2c9b2b5d4e5739b
+sha256,terraform/tests/ecs_exec_channels.tftest.hcl,,bb35fa2e88df5e9fca9fa636f90474f3b7b20107f549ad68aefa5c7466e6aebb
+sha256,terraform/tests/rds_access.tftest.hcl,,9a0b24e63ed455648494ea49b702363debee3bc0a3c3eb224792e42e0d969f89
+sha256,terraform/tests/rds_mysql_support.tftest.hcl,,4c062608f60074c39044b5e4b3f78248ed0579c0f133bebb47b48f6af809d478
+sha256,terraform/tests/regional_subnets.tftest.hcl,,770ae44c9fe3ec6b442ac5119582ecb6eaa7a9e31b4dc56af66a92ccb404d3ca
 shell-case,script/verify-release-artifacts_test.sh,121,valid release
 shell-case,script/verify-release-artifacts_test.sh,125,unlisted publishable asset
 shell-case,script/verify-release-artifacts_test.sh,131,snapshot release
@@ -1131,3 +1138,15 @@ shell-case,script/verify-release-artifacts_test.sh,159,invalid tag
 shell-case,script/verify-release-artifacts_test.sh,165,missing checksum tool
 shell-suite,script/test-inventory_test.sh,,test-inventory_test.sh
 shell-suite,script/verify-release-artifacts_test.sh,,verify-release-artifacts_test.sh
+terraform-case,terraform/tests/demo_spot.tftest.hcl,8,spot_association_requires_cluster
+terraform-case,terraform/tests/demo_spot.tftest.hcl,21,demo_service_requires_spot
+terraform-case,terraform/tests/ecs_exec_channels.tftest.hcl,3,demo_task_has_only_session_channels
+terraform-case,terraform/tests/rds_access.tftest.hcl,19,private_mysql_through_demo_tasks
+terraform-case,terraform/tests/rds_access.tftest.hcl,50,port_forward_outputs
+terraform-case,terraform/tests/rds_mysql_support.tftest.hcl,10,new_mysql_demo_uses_standard_support
+terraform-case,terraform/tests/regional_subnets.tftest.hcl,29,regional_subnets
+terraform-suite,terraform/tests/demo_spot.tftest.hcl,,demo_spot.tftest.hcl
+terraform-suite,terraform/tests/ecs_exec_channels.tftest.hcl,,ecs_exec_channels.tftest.hcl
+terraform-suite,terraform/tests/rds_access.tftest.hcl,,rds_access.tftest.hcl
+terraform-suite,terraform/tests/rds_mysql_support.tftest.hcl,,rds_mysql_support.tftest.hcl
+terraform-suite,terraform/tests/regional_subnets.tftest.hcl,,regional_subnets.tftest.hcl
