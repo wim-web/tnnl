@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -143,7 +144,7 @@ func (r *Resolver) describeTasks(ctx context.Context, cluster string, arns []str
 		if output == nil {
 			return nil, fmt.Errorf("describe ECS tasks in cluster %q: nil response", cluster)
 		}
-		if err := describeFailuresError(output.Failures); err != nil {
+		if err := describeFailuresError(output.Failures, batch); err != nil {
 			return nil, err
 		}
 		tasks = append(tasks, output.Tasks...)
@@ -151,9 +152,14 @@ func (r *Resolver) describeTasks(ctx context.Context, cluster string, arns []str
 	return tasks, nil
 }
 
-func describeFailuresError(failures []types.Failure) error {
+func describeFailuresError(failures []types.Failure, requestedARNs []string) error {
 	errs := make([]error, 0, len(failures))
 	for _, failure := range failures {
+		// A listed task can disappear before DescribeTasks reads it.
+		arn := aws.ToString(failure.Arn)
+		if aws.ToString(failure.Reason) == "MISSING" && strings.TrimSpace(arn) != "" && slices.Contains(requestedARNs, arn) {
+			continue
+		}
 		errs = append(errs, fmt.Errorf(
 			"describe ECS task %s: %s: %s",
 			failureValue(failure.Arn, "<unknown ARN>"),
