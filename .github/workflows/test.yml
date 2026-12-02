@@ -4,11 +4,18 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      sha:
+        description: Commit to test for release
+        required: true
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: test-${{ github.workflow }}-${{ github.ref }}
+  group: test-${{ github.workflow }}-${{ inputs.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
 
       - name: Install pinned tools
@@ -58,6 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
 
       - name: Install pinned tools
@@ -76,14 +85,29 @@ jobs:
   release-scripts:
     name: Release scripts
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
+
+      - name: Install Go for the archive fixtures
+        uses: aquaproj/aqua-installer@b8be739961814ee66b9e0d505f4d5de0d2eff047 # v4.1.2
+        with:
+          aqua_version: v2.66.1
+          packages: go
 
       - name: Test release artifact verifier
         run: bash script/verify-release-artifacts_test.sh
+
+      - name: Test draft release recovery
+        if: inputs.sha == '' || hashFiles('script/release-draft_test.rb') != ''
+        run: ruby script/release-draft_test.rb
+
+      - name: Test release workflow gates
+        if: inputs.sha == '' || hashFiles('script/release-test-gate_test.rb') != ''
+        run: ruby script/release-test-gate_test.rb

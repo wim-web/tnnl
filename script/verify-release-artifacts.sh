@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 
 usage="usage: verify-release-artifacts.sh [--allow-snapshot] vX.Y.Z DIST_DIR ASSET_NAME"
 allow_snapshot=0
@@ -35,62 +36,79 @@ if [[ ! -f "$dist/checksums.txt" ]]; then
   echo "release checksum manifest not found: $dist/checksums.txt" >&2
   exit 1
 fi
-if [[ ! -f "$dist/$asset" ]]; then
-  echo "release asset not found: $dist/$asset" >&2
-  exit 1
-fi
-
-asset_listed=0
-while IFS= read -r manifest_line || [[ -n "$manifest_line" ]]; do
-  if [[ "$manifest_line" =~ ^[[:xdigit:]]{64}[[:space:]]+[*]?(.+)$ ]] &&
-    [[ "${BASH_REMATCH[1]}" == "$asset" ]]; then
-    asset_listed=1
-    break
-  fi
-done <"$dist/checksums.txt"
-if ((asset_listed == 0)); then
-  echo "release asset is not listed in checksum manifest: $asset" >&2
-  exit 1
-fi
-
-for publishable_path in "$dist"/tnnl_*.tar.gz; do
-  [[ -e "$publishable_path" ]] || continue
-  publishable_asset="${publishable_path##*/}"
-  publishable_listed=0
-  while IFS= read -r manifest_line || [[ -n "$manifest_line" ]]; do
-    if [[ "$manifest_line" =~ ^[[:xdigit:]]{64}[[:space:]]+[*]?(.+)$ ]] &&
-      [[ "${BASH_REMATCH[1]}" == "$publishable_asset" ]]; then
-      publishable_listed=1
-      break
-    fi
-  done <"$dist/checksums.txt"
-  if ((publishable_listed == 0)); then
-    echo "publishable release asset is not listed in checksum manifest: $publishable_asset" >&2
+archives=(tnnl_{darwin,linux}_{amd64,arm64}.tar.gz)
+selected=0
+for archive in "${archives[@]}"; do
+  if [[ ! -f "$dist/$archive" ]]; then
+    echo "release asset not found: $dist/$archive" >&2
     exit 1
   fi
+  if [[ "$archive" == "$asset" ]]; then
+    selected=1
+  fi
 done
+if ((selected == 0)); then
+  echo "unsupported release asset: $asset" >&2
+  exit 1
+fi
+found=("$dist"/*.tar.gz)
+if ((${#found[@]} != ${#archives[@]})); then
+  echo "unexpected release archive in $dist (want only ${archives[*]})" >&2
+  exit 1
+fi
 
 if command -v sha256sum >/dev/null 2>&1; then
-  (cd "$dist" && sha256sum -c checksums.txt)
+  checksum=(sha256sum)
 elif command -v shasum >/dev/null 2>&1; then
-  (cd "$dist" && shasum -a 256 -c checksums.txt)
+  checksum=(shasum -a 256)
 else
   echo "sha256sum or shasum is required to verify release artifacts" >&2
+  exit 1
+fi
+
+# Check the whole manifest. A checksum tool in check mode accepts duplicate rows.
+computed="$(cd "$dist" && "${checksum[@]}" "${archives[@]}")"
+listed="$(awk '
+  NF == 0 { next }
+  NF != 2 { print "invalid checksum manifest entry at line " NR > "/dev/stderr"; exit 1 }
+  { sub(/^\*/, "", $2); print tolower($1) "  " $2 }
+' "$dist/checksums.txt" | sort -k2,2)"
+if ! diff -u <(printf '%s\n' "$computed") <(printf '%s\n' "$listed") >&2; then
+  echo "checksums.txt must contain exactly one correct SHA-256 per release archive" >&2
   exit 1
 fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-tar -xzf "$dist/$asset" -C "$tmp"
-if [[ ! -x "$tmp/tnnl" ]]; then
-  echo "release archive does not contain an executable tnnl" >&2
-  exit 1
-fi
+for archive in "${archives[@]}"; do
+  dir="$tmp/$archive"
+  mkdir "$dir"
+  member="$(tar -tzf "$dist/$archive" | awk '$0 == "tnnl" || $0 == "./tnnl"')"
+  if [[ "$member" != tnnl && "$member" != ./tnnl ]] ||
+    ! tar -xzf "$dist/$archive" -C "$dir" "$member" ||
+    [[ ! -f "$dir/tnnl" || -L "$dir/tnnl" || ! -x "$dir/tnnl" ]]; then
+    echo "$archive must contain one executable tnnl" >&2
+    exit 1
+  fi
+
+  case "$archive" in
+    tnnl_darwin_amd64.tar.gz) header='Mach-O 64-bit (x86_64 executable|executable x86_64)' ;;
+    tnnl_darwin_arm64.tar.gz) header='Mach-O 64-bit (arm64 executable|executable arm64)' ;;
+    tnnl_linux_amd64.tar.gz)  header='ELF 64-bit LSB (pie )?executable, x86-64' ;;
+    tnnl_linux_arm64.tar.gz)  header='ELF 64-bit LSB (pie )?executable, (ARM )?aarch64' ;;
+  esac
+  kind="$(file -b "$dir/tnnl")"
+  if [[ ! "$kind" =~ ^$header(,|$) ]]; then
+    echo "$archive: incompatible executable format or architecture: $kind" >&2
+    exit 1
+  fi
+done
 
 expected="${tag#v}"
-actual="$("$tmp/tnnl" version)"
+actual="$("$tmp/$asset/tnnl" version)"
 if [[ "$actual" != "$expected" ]]; then
   echo "release version mismatch: got $actual, want $expected" >&2
   exit 1
 fi
+printf '%s version: %s\n' "$asset" "$actual"

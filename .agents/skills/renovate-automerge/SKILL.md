@@ -28,10 +28,8 @@ description: このリポジトリの Renovate PR を調査し、repo固有ル�
   - PR では `.github/workflows/test.yml` が Go、GitHub Actions / release 設定、release script を検証する複数 job を実行する。
   - branch protection は観測時点で未設定。この skill では check 名を固定せず、後述の `CI green` を必須条件として扱う。
 - Release:
-  - `.github/workflows/release.yml` は tag push で GoReleaser を実行する。
-  - release workflow は `v[0-9]+.[0-9]+.[0-9]+` に一致する tag push で起動する。
-  - `.goreleaser.yml` は `before.hooks` で `go mod tidy` を実行し、`tnnl` binary を darwin/linux 向けに build する。
-  - 観測時点の最新 tag は `v0.6.2`。
+  - `.github/workflows/release.yml` の起動条件は `main` への push と `workflow_dispatch`。手動起動でジョブが動くのは `main` を選んだときだけ。
+  - Release Please が `release-please-config.json` と `.release-please-manifest.json` に従ってリリース PR、タグ、GitHub Release を管理する。
 - Infra:
   - `terraform/` に AWS RDS/ECS/network 関連の Terraform ファイルがある。
   - Dockerfile / docker-compose は観測していない。
@@ -139,71 +137,54 @@ check、workflow、job の表示名は固定しない。workflow や job の分�
 - squash commit message は Renovate の PR title を基本にし、不要な手編集をしない。
 - open な Renovate PR を全て確認してから、マージ可能と判断した PR を順にマージする。
 - 1 件マージするたびに、open な Renovate PR を再取得し、merge state / check status / review・comment 状態を再評価する。
-- GitHub の merge state が `UNKNOWN` の PR がある場合は、release に進まず、少し待って再取得する。最終判断時点で `UNKNOWN` のままなら、その PR は「判断できないため未マージ」として扱う。
-- merge state が `DIRTY` / `BLOCKED` / `UNKNOWN` から `CLEAN` に再計算されることがあるため、マージ試行失敗直後に release へ進んではいけない。open PR を再取得し、マージ可能な PR が残っていないことを確認してから release に進む。
-- マージした PR が 1 件以上あり、かつ release tag が必要な変更を含む場合は、最終再評価でマージ可能な PR が 0 件になった後にだけ release tag を作成して push する。
-- この skill の 1 回の実行で作成してよい release tag は最大 1 個。release tag を push した後に追加で Renovate PR をマージしたり、追加 release tag を作ったりしてはいけない。
+- merge state が `UNKNOWN` の PR は少し待って再取得する。最終判断時点でも `UNKNOWN` なら、確認できなかったことを未マージ理由に記録する。
+- マージ試行が失敗した場合も、最後に open な Renovate PR を再取得する。`DIRTY` / `BLOCKED` / `UNKNOWN` から `CLEAN` に変わり、許可条件を満たした PR があればマージ手順に戻る。
 
-## リリース方法
+## マージ後のリリース確認
 
-マージした PR が 1 件以上あり、かつ `tnnl` CLI の配布バイナリに入る dependency や build version に影響する場合だけ、以下を実行する。
+1. マージした Renovate PR ごとに、PR 番号を `pr` に設定して squash SHA と push の run を特定する。
 
-Renovate による `.github/workflows/release.yml` の tool version pin / action version pin だけの patch/minor update は、trigger、permissions、secrets、release args、artifact publish 先を変えない限り、次回 release 時に自然に使われる workflow 更新として扱い、この skill の実行中には release tag を作らない。
+   ```sh
+   renovate_sha=$(gh pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)
+   gh run list --workflow release.yml --branch main --event push --commit "$renovate_sha" --json databaseId,headSha,url
+   ```
 
-release tag が必要な変更:
+2. `release-please` ジョブのログで、対象コミットから作成・更新したリリース PR を確認する。run が開始前にキャンセルされた場合は、対象コミットを含む次の `main` の run を確認する。新しい配布対象のタグがなければ配布ジョブは起動しない。リリース PR が open なら URL と「マージ待ち」を、対象コミットがなければ「配布なし」を報告する。
+3. 担当者がリリース PR を `main` にマージすると、そのマージ SHA への push で `Release` が起動する。リリース PR 番号を `release_pr` に設定し、対応する run を特定する。
 
-- `go.mod` / `go.sum` の変更
-- `go` の build version を変える `aqua.yaml` の変更
-- `.goreleaser.yml` の変更
-- source code / test code の変更。ただし Renovate automerge では原則マージしない。
+   ```sh
+   release_sha=$(gh pr view "$release_pr" --json mergeCommit --jq .mergeCommit.oid)
+   gh run list --workflow release.yml --branch main --event push --commit "$release_sha" --json databaseId,headSha,url
+   ```
 
-release tag が不要な変更:
+   後続の push や手動起動がこの PR を処理した場合は、`Release` の履歴からこの PR のタグを作成した run を開く。`headSha` は push 後または手動起動時の `main` の SHA を示す。
+4. Release Please がドラフトとタグを作成したら、タグのコミット SHA に対するテスト結果と配布ジョブの checkout SHA を確認する。タグ名を `tag` に設定し、リリース PR のマージ SHA と照合する。
 
-- `aqua.yaml` のうち `hashicorp/terraform` など、`tnnl` CLI の build / runtime / release artifact に入らないローカルツール pin だけの変更
-- `.github/workflows/test.yml` または `.github/workflows/release.yml` のうち、Renovate による GitHub Actions / CI / release tool の patch/minor version pin 更新だけの変更
-- `terraform/.terraform.lock.hcl` だけの変更
-- Terraform provider / Terraform CLI / infra tool の更新で、Go binary の内容・GoReleaser build・release workflow に影響しないもの
+   ```sh
+   tag_sha=$(gh api "repos/wim-web/tnnl/commits/tags/$tag" --jq .sha)
+   test "$tag_sha" = "$release_sha" && gh api "repos/wim-web/tnnl/compare/$renovate_sha...$tag_sha" --jq .status
+   ```
 
-release tag が不要な変更だけをマージした場合:
+   比較結果が `ahead` または `identical` の場合だけ、その Renovate PR を含む配布として扱う。
+5. 配布ジョブは同じ SHA からビルドし、4 環境のアーカイブ・実行形式・チェックサムと Linux amd64 の実行結果を検証する。すべてのファイルをドラフトにアップロードしてから公開する。`gh release view "$tag" --json tagName,isDraft,assets,url` で公開済みであること、および `checksums.txt` と Darwin/Linux × amd64/arm64 の全 4 アーカイブがそろうことを確認する。
+6. 配布バイナリの依存や Go のビルドバージョンを更新した場合は、`gh release view --json tagName --jq .tagName` で確認済みのタグが最新であることを確かめてから `tnnl update` を実行する。`tnnl version` の出力をタグの先頭の `v` を除いた値と照合する。CI や Terraform のツール更新だけの場合や配布待ちの場合は、ローカル更新を見送った理由を報告する。
 
-- release tag を作らない。
-- `tnnl update` を実行しない。
-- 最終報告に、release を作らなかった理由と local CLI を更新しなかった理由を書く。
+### 失敗したジョブの再実行
 
-- 全ての対象 Renovate PR を確認し、マージする PR とマージしない PR を判断し終えてから release に進む。
-- マージ可能な PR を全て `squash` merge し終える。
-- release tag 作成前に、open な Renovate PR を必ず再取得し、以下を確認する。
-  - `mergeStateStatus: CLEAN` かつ `CI green` かつ他の許可条件を満たす PR が残っていない。
-  - `mergeStateStatus: UNKNOWN` の PR は再取得して状態確定を待つ。待っても確定しない場合は、確認不能として未マージ理由に記録する。
-  - 直前のマージで `main` が更新された後に、以前 `DIRTY` / `UNKNOWN` だった PR が `CLEAN` になっていない。
-- マージ可能な PR が 1 件でも残っている場合は release tag を作らず、マージ手順に戻る。
-- release tag は一連の Renovate automerge 作業の最後に 1 回だけ作る。依存 PR ごとに tag を分けてはいけない。
-- `main` を最新化し、release tag が最新の `origin/main` を指すようにする。
-- 既存 tag を確認し、最新の `vX.Y.Z` から次の patch version を作る。
-  - 例: 最新 tag が `v0.6.2` なら次は `v0.6.3`。
-  - Renovate automerge では major update をマージしないため、自動 release は原則 patch bump にする。
-  - dependency update が minor でも、この repo の source code に feature 追加がない限り patch bump にする。
-- `git tag -a <next-tag> -m "Release <next-tag>"` で annotated tag を作る。
-- `git push origin <next-tag>` で tag を push し、`.github/workflows/release.yml` を起動する。
-- GitHub Actions の `release` workflow が `SUCCESS` になるまで確認する。
-- release workflow が failed / cancelled / timed out の場合は追加操作をせず、失敗した run URL と原因の要約を報告する。
-- release workflow が `SUCCESS` になった後、ローカルの `tnnl` CLI を最新 release に更新する。
-  - `tnnl update` を実行する。
-  - 更新後に `tnnl version` を実行し、出力が作成した release tag と一致することを確認する。
-  - `tnnl` が PATH にない、更新に失敗する、または version が作成 tag と一致しない場合は、追加 release tag を作らず、失敗内容を報告する。
+元の run の URL と失敗したステップを報告する。復旧する担当者は、元の run の ID を `run_id` に設定し、次のコマンドで再実行対象の `databaseId` を調べる。
 
-release tag を作ってはいけない場合:
+```sh
+gh run view "$run_id" --json jobs --jq '.jobs[] | {name, databaseId, conclusion}'
+```
 
-- マージした PR が 0 件
-- マージした PR が `tnnl` CLI の配布バイナリや release pipeline に影響しない変更だけである
-- この skill 実行中に既に release tag を作成または push している
-- open な Renovate PR の最終再評価が終わっていない
-- 許可条件を満たすマージ可能な Renovate PR が残っている
-- `main` を最新化できない
-- 最新 tag を判断できない
-- 次に作る tag が既に存在する
-- `git tag` または `git push origin <tag>` が失敗する
-- GitHub Actions の状態を確認できない
+- リリース PR やドラフトの作成中に失敗した場合は、元の run の `release-please` のログで作成済みのタグ・ドラフトを確認する。
+- タグ作成後にテスト、ビルド、検証、アップロードが失敗した場合は、元の run の失敗ジョブを再実行できる。最初から復旧する場合は、対象がドラフトであることと手順 4 の SHA を確認し、次を実行する。
+
+```sh
+gh workflow run release.yml --ref main -f tag="$tag"
+```
+
+タグ指定の手動起動は既存ドラフトを使い、同じコミットのテストと配布をやり直す。公開済みリリースの資産は上書きしない。元のジョブだけを再実行する場合は、その `databaseId` を指定して `gh run rerun --job "$job_id"` を実行する。復旧後は手順 4、5 で SHA と成果物を再確認する。
 
 ## 報告
 
@@ -213,9 +194,9 @@ release tag を作ってはいけない場合:
 - マージしなかったが対応が必要な PR: PR 番号、title、理由、未マージ理由コメントの URL
 - 既に同等内容の未マージ理由コメントがある PR: comment skipped として扱い、既存コメント URL を報告
 - マージしなかったが人間確認が必要な Renovate PR には、コメント投稿の有無に関係なく `renovate-needs-manual-review` を付ける。既に同等内容の comment がある場合も、重複コメントは投稿せず label は付ける。
-- merge state の一時的な `UNKNOWN`、release tag push 後の同一 run 内追加マージ禁止、tooling の一時的な失敗など、次回 automation run で再評価すればよいだけの PR には `renovate-needs-manual-review` を付けない。既に付いている場合は外す。
-- release: 作成した tag、release workflow の結果、run URL
-- local CLI: `tnnl update` の結果、更新後の `tnnl version`
+- merge state の一時的な `UNKNOWN`、tooling の一時的な失敗など、次回 automation run で再評価すればよいだけの PR には `renovate-needs-manual-review` を付けない。既に付いている場合は外す。
+- リリース PR と run の URL、イベントと `headSha`、配布したタグとコミット SHA、成果物の確認結果。失敗時は再実行対象のジョブを記す。
+- `tnnl update` の結果と更新後の `tnnl version`、または更新を見送った理由。
 - 対象となる Renovate PR がなかった場合: 対象なしと報告
 - check や review 状態が判断できなかった場合: マージせず、確認できなかった項目を報告
 
@@ -225,7 +206,7 @@ release tag を作ってはいけない場合:
 - コメントする場合は、確認した release notes / changelog、影響範囲、マージしなかった具体理由、人間に確認してほしい点を簡潔に含める。
 - 既に同等内容の comment がある場合は、重複コメントを投稿せず comment skipped として扱い、既存コメント URL を報告する。
 - マージしなかったが人間確認が必要な Renovate PR には、コメント投稿の有無に関係なく `renovate-needs-manual-review` を付ける。既に同等内容の comment がある場合も、重複コメントは投稿せず label は付ける。
-- merge state の一時的な `UNKNOWN`、release tag push 後の同一 run 内追加マージ禁止、tooling の一時的な失敗など、次回 automation run で再評価すればよいだけの PR には `renovate-needs-manual-review` を付けない。既に付いている場合は外す。
+- merge state の一時的な `UNKNOWN`、tooling の一時的な失敗など、次回 automation run で再評価すればよいだけの PR には `renovate-needs-manual-review` を付けない。既に付いている場合は外す。
 
 ## 禁止操作
 
@@ -233,5 +214,4 @@ release tag を作ってはいけない場合:
 - PR を close しない。
 - Renovate の rebase checkbox を操作しない。
 - この skill に明記されていない条件の PR はマージしない。
-- マージした PR がない場合は release tag を作らない。
-- `vX.Y.Z` 形式ではない release tag を作らない。
+- リリース PR のマージは担当者に、リリースタグの作成は Release Please に任せる。タグを手動で push したり付け替えたりしない。
