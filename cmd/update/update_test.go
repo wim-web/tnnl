@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,9 +51,10 @@ func assertHelpContains(t *testing.T, command *cobra.Command, values ...string) 
 }
 
 func TestFetchLatestReleaseUsesInjectedClientWithoutAuthorization(t *testing.T) {
+	const repoURL = "http://127.0.0.1:8080/proxy"
 	client := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			if got, want := req.URL.String(), "https://example.test/proxy/releases/latest"; got != want {
+			if got, want := req.URL.String(), repoURL+"/releases/latest"; got != want {
 				t.Fatalf("request URL = %q, want %q", got, want)
 			}
 			if got := req.Header.Get("Authorization"); got != "" {
@@ -63,20 +65,20 @@ func TestFetchLatestReleaseUsesInjectedClientWithoutAuthorization(t *testing.T) 
 				StatusCode: http.StatusFound,
 				Body:       http.NoBody,
 				Header: http.Header{
-					"Location": []string{"https://downloads.example.test/proxy/releases/tag/v1.2.3?ignored=1#ignored"},
+					"Location": []string{repoURL + "/releases/tag/v1.2.3?ignored=1#ignored"},
 				},
 			}, nil
 		}),
 	}
 
-	got, err := fetchLatestRelease(context.Background(), client, "https://example.test/proxy/releases/latest")
+	got, err := fetchLatestRelease(context.Background(), client, repoURL+"/releases/latest")
 	if err != nil {
 		t.Fatalf("fetchLatestRelease() error = %v", err)
 	}
 	if want := "v1.2.3"; got.TagName != want {
 		t.Fatalf("fetchLatestRelease().TagName = %q, want %q", got.TagName, want)
 	}
-	if got, want := got.DownloadBaseURL, "https://downloads.example.test/proxy/releases/download/v1.2.3"; got != want {
+	if got, want := got.DownloadBaseURL, repoURL+"/releases/download/v1.2.3"; got != want {
 		t.Fatalf("fetchLatestRelease().DownloadBaseURL = %q, want %q", got, want)
 	}
 }
@@ -135,7 +137,11 @@ func TestFetchLatestReleasePreservesCallerCancellation(t *testing.T) {
 }
 
 func TestReleaseFromLatestLocation(t *testing.T) {
-	got, err := releaseFromLatestLocation("https://example.test/proxy%2Ftenant/releases/tag/v1%2Frc%252F1?ignored=1#ignored")
+	latestEndpoint, err := url.Parse("https://example.test/proxy%2Ftenant/releases/latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := releaseFromLatestLocation(latestEndpoint, "https://example.test/proxy%2Ftenant/releases/tag/v1%2Frc%252F1?ignored=1#ignored")
 	if err != nil {
 		t.Fatalf("releaseFromLatestLocation() error = %v", err)
 	}
@@ -146,16 +152,17 @@ func TestReleaseFromLatestLocation(t *testing.T) {
 		t.Fatalf("DownloadBaseURL = %q, want %q", got, want)
 	}
 
-	got, err = releaseFromLatestLocation("HTTPS://example.test/releases/tag/v1.2.3")
+	got, err = releaseFromLatestLocation(latestEndpoint, "HTTPS://example.test/proxy%2Ftenant/releases/tag/v1.2.3")
 	if err != nil {
 		t.Fatalf("releaseFromLatestLocation() uppercase scheme error = %v", err)
 	}
-	if got, want := got.DownloadBaseURL, "https://example.test/releases/download/v1.2.3"; got != want {
+	if got, want := got.DownloadBaseURL, "https://example.test/proxy%2Ftenant/releases/download/v1.2.3"; got != want {
 		t.Fatalf("uppercase scheme DownloadBaseURL = %q, want %q", got, want)
 	}
 }
 
 func TestReleaseFromLatestLocationRejectsUnsafeOrAmbiguousURL(t *testing.T) {
+	latestEndpoint := &url.URL{Scheme: "https", Host: "example.test", Path: "/releases/latest"}
 	for _, location := range []string{
 		"",
 		"/releases/tag/v1.2.3",
@@ -170,14 +177,14 @@ func TestReleaseFromLatestLocationRejectsUnsafeOrAmbiguousURL(t *testing.T) {
 		"https://example.test/releases/tag/%zz",
 	} {
 		t.Run(location, func(t *testing.T) {
-			if _, err := releaseFromLatestLocation(location); err == nil {
+			if _, err := releaseFromLatestLocation(latestEndpoint, location); err == nil {
 				t.Fatalf("releaseFromLatestLocation(%q) error = nil", location)
 			}
 		})
 	}
 }
 
-func TestShouldUsePathBinary(t *testing.T) {
+func TestIsGoRunExecutable(t *testing.T) {
 	base := t.TempDir()
 	tempDir := filepath.Join(base, "temporary")
 	t.Setenv("TMPDIR", tempDir)
@@ -194,9 +201,9 @@ func TestShouldUsePathBinary(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "not tnnl binary name",
+			name: "renamed installed binary",
 			in:   filepath.Join(base, "installed", "main"),
-			want: true,
+			want: false,
 		},
 		{
 			name: "temp go run path",
@@ -211,7 +218,22 @@ func TestShouldUsePathBinary(t *testing.T) {
 		{
 			name: "exact go build directory",
 			in:   filepath.Join(base, "go-build", "bin", "tnnl"),
+			want: false,
+		},
+		{
+			name: "numeric go build directory without the executable layout",
+			in:   filepath.Join(base, "go-build123", "bin", "tnnl"),
+			want: false,
+		},
+		{
+			name: "build cache executable",
+			in:   filepath.Join(base, "ab", "ab"+strings.Repeat("c", 62)+"-d", "tnnl"),
 			want: true,
+		},
+		{
+			name: "mismatched cache shard",
+			in:   filepath.Join(base, "12", "ab"+strings.Repeat("c", 62)+"-d", "tnnl"),
+			want: false,
 		},
 		{
 			name: "similar temporary directory prefix",
@@ -242,9 +264,9 @@ func TestShouldUsePathBinary(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := shouldUsePathBinary(tt.in)
+			got := isGoRunExecutable(tt.in)
 			if got != tt.want {
-				t.Fatalf("shouldUsePathBinary() = %v, want %v (in=%q)", got, tt.want, tt.in)
+				t.Fatalf("isGoRunExecutable(%q) = %v, want %v", tt.in, got, tt.want)
 			}
 		})
 	}
@@ -358,7 +380,7 @@ func TestDownloadFileUsesInjectedClientWithoutAuthorization(t *testing.T) {
 		}, nil
 	})}
 
-	if err := downloadFile(context.Background(), client, "https://example.test/asset", destPath); err != nil {
+	if err := downloadFile(context.Background(), client, "https://example.test/asset", destPath, 1024); err != nil {
 		t.Fatalf("downloadFile() error = %v", err)
 	}
 	contents, err := os.ReadFile(destPath)
@@ -375,7 +397,7 @@ func TestDownloadFilePreservesCallerCancellation(t *testing.T) {
 	cancel()
 	destPath := filepath.Join(t.TempDir(), "asset")
 
-	err := downloadFile(ctx, &http.Client{}, "https://example.test/asset", destPath)
+	err := downloadFile(ctx, &http.Client{}, "https://example.test/asset", destPath, 1024)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("downloadFile() error = %v, want context.Canceled", err)
 	}
