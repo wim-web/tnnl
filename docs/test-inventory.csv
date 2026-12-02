@@ -1,13 +1,10 @@
 kind,path,line,name_or_sha256
-ci-step,.github/workflows/release-snapshot.yml,23,Install pinned build tools
-ci-step,.github/workflows/release-snapshot.yml,29,Build the release snapshot
-ci-step,.github/workflows/release-snapshot.yml,65,Verify archives and run the platform binary
-ci-step,.github/workflows/release.yml,40,Select the draft release
-ci-step,.github/workflows/release.yml,77,Start Test on the release PR head
-ci-step,.github/workflows/release.yml,111,Install pinned tools
-ci-step,.github/workflows/release.yml,118,Build without publishing
-ci-step,.github/workflows/release.yml,123,Verify checksums and version
-ci-step,.github/workflows/release.yml,128,Upload verified files and publish the draft
+ci-step,.github/workflows/release-artifacts.yml,34,Install pinned build tools
+ci-step,.github/workflows/release-artifacts.yml,40,Build the archives without publishing
+ci-step,.github/workflows/release-artifacts.yml,88,Verify archives and run the platform binary
+ci-step,.github/workflows/release.yml,41,Select the draft release
+ci-step,.github/workflows/release.yml,91,Start Test on the release PR head
+ci-step,.github/workflows/release.yml,143,Upload verified files and publish the draft
 ci-step,.github/workflows/terraform.yml,33,Check the demo and its mock plans
 ci-step,.github/workflows/test.yml,35,Install pinned tools
 ci-step,.github/workflows/test.yml,42,Download Go modules
@@ -66,9 +63,12 @@ go-case,.,,TestCLIInputStream/partial_JSON_on_stdin
 go-case,.,,TestCLIInputStream/stdin_writer_closed_before_startup
 go-case,.,,TestInteractivePluginSignals
 go-case,.,,TestInteractivePluginSignals/background
+go-case,.,,TestInteractivePluginSignals/background-redirected
 go-case,.,,TestInteractivePluginSignals/before-plugin
 go-case,.,,TestInteractivePluginSignals/force
+go-case,.,,TestInteractivePluginSignals/gain-foreground
 go-case,.,,TestInteractivePluginSignals/interrupt
+go-case,.,,TestInteractivePluginSignals/lose-foreground
 go-case,.,,TestInteractivePluginSignals/raw
 go-case,.,,TestInteractivePluginSignals/redirected
 go-case,.,,TestInteractivePluginSignals/terminate
@@ -197,6 +197,7 @@ go-case,cmd/update,,TestReplaceExecutableFailureCleansUpOnlyOwnTemp/candidate_co
 go-case,cmd/update,,TestReplaceExecutableFailureCleansUpOnlyOwnTemp/candidate_open
 go-case,cmd/update,,TestReplaceExecutableFailureCleansUpOnlyOwnTemp/create_temp
 go-case,cmd/update,,TestReplaceExecutableFailureCleansUpOnlyOwnTemp/rename
+go-case,cmd/update,,TestReplaceExecutableFailureCleansUpOnlyOwnTemp/target_recheck
 go-case,cmd/update,,TestReplaceExecutablePreservesLegacySentinel
 go-case,cmd/update,,TestReplaceExecutablePreservesOrdinaryPermissions
 go-case,cmd/update,,TestReplaceExecutablePreservesOrdinaryPermissions/-rwx------
@@ -224,15 +225,23 @@ go-case,cmd/update,,TestUpdateChecksIdentityAndVersionAtCommit/another_version_i
 go-case,cmd/update,,TestUpdateCommitLocksOnlyItsTarget
 go-case,cmd/update,,TestUpdateGoRunTargetFiles
 go-case,cmd/update,,TestUpdateGoRunTargetFiles/PATH_link_to_Go_build_output
+go-case,cmd/update,,TestUpdateGoRunTargetFiles/go_install_v0.4.0_without_version_command
 go-case,cmd/update,,TestUpdateGoRunTargetFiles/installed_on_PATH
 go-case,cmd/update,,TestUpdateGoRunTargetFiles/no_installation_on_PATH
 go-case,cmd/update,,TestUpdateHelpDocumentsVerificationAndReplacement
 go-case,cmd/update,,TestUpdateInstalledTargetFiles
+go-case,cmd/update,,TestUpdateInstalledTargetFiles/execute-only
 go-case,cmd/update,,TestUpdateInstalledTargetFiles/ordinary_temp_directory
 go-case,cmd/update,,TestUpdateInstalledTargetFiles/renamed
 go-case,cmd/update,,TestUpdateInstalledTargetFiles/second_installed_copy
 go-case,cmd/update,,TestUpdateInstalledTargetFiles/symlink_to_renamed
+go-case,cmd/update,,TestUpdateLockSurvivesTargetRename
+go-case,cmd/update,,TestUpdatePreservesChmodDuringVersionRecheck
+go-case,cmd/update,,TestUpdatePreservesInstalledOwnership
+go-case,cmd/update,,TestUpdateRejectsSidecarSymlink
+go-case,cmd/update,,TestUpdateRejectsTargetSymlinkCreatedDuringRecheck
 go-case,cmd/update,,TestUpdateRequiresReadableVersionAtCommit
+go-case,cmd/update,,TestUpdateReusesWritableLockFile
 go-case,cmd/update,,TestUpdateSizeLimits
 go-case,cmd/update,,TestUpdateSizeLimits/archive_one_byte_over
 go-case,cmd/update,,TestUpdateSizeLimits/candidate_one_byte_over
@@ -349,6 +358,12 @@ go-case,internal/input,,TestReadInputFIFO/writer_supplies_JSON_and_closes
 go-case,internal/input,,TestReadInputFileStrict
 go-case,internal/input,,TestReadInputFileStrict/two_JSON_documents
 go-case,internal/input,,TestReadInputFileStrict/unknown_field
+go-case,internal/input,,TestReadInputHighFD
+go-case,internal/input,,TestReadInputHighFD/FIFO
+go-case,internal/input,,TestReadInputHighFD/FIFO/cancel_with_writer_still_open
+go-case,internal/input,,TestReadInputHighFD/FIFO/writer_closes_without_data
+go-case,internal/input,,TestReadInputHighFD/FIFO/writer_supplies_JSON_and_closes
+go-case,internal/input,,TestReadInputHighFD/pipe
 go-case,internal/input,,TestResolveExecPrecedence
 go-case,internal/input,,TestResolveExecPropagatesStrictInputFileError
 go-case,internal/input,,TestResolveExecUsesDefaultWithoutFileOrOverride
@@ -361,6 +376,16 @@ go-case,internal/input,,TestResolveRemotePortForwardAppliesExplicitOverridesAndN
 go-case,internal/input,,TestResolveRemotePortForwardDefaultJoinsRequiredValidationErrors
 go-case,internal/input,,TestResolveRemotePortForwardReturnsZeroValueOnValidationError
 go-case,internal/input,,TestResolveRemotePortForwardUsesNormalizedFileValues
+go-case,internal/input,,TestTemplateForceChangeBeforeOpen
+go-case,internal/input,,TestTemplateForceLinuxACL
+go-case,internal/input,,TestTemplateForceLinuxACL/preserve_named_user_and_mask
+go-case,internal/input,,TestTemplateForceLinuxACL/remove_inherited_ACL
+go-case,internal/input,,TestTemplateForcePreservesWriteOnlyAccessAndOwnership
+go-case,internal/input,,TestTemplateForceRefusesUnsupportedSecurityMetadata
+go-case,internal/input,,TestTemplateForceRequiresWriteAccess
+go-case,internal/input,,TestTemplateForceStalePublication
+go-case,internal/input,,TestTemplateForceStalePublication/file_appeared
+go-case,internal/input,,TestTemplateForceStalePublication/file_was_replaced
 go-case,internal/input,,TestValidateExecAcceptsCommandAndNonNegativeWait
 go-case,internal/input,,TestValidateExecRejectsNegativeWaitAndBlankCommand
 go-case,internal/input,,TestValidatePortForward
@@ -438,6 +463,8 @@ go-case,internal/session_manager,,TestPluginSessionResponseTransport/older_relea
 go-case,internal/session_manager,,TestPluginSessionResponseTransport/unrecognized_version
 go-case,internal/session_manager,,TestPluginSessionResponseTransport/whitespace_and_leading_zeros
 go-case,internal/session_manager,,TestPluginVersionProbeKeepsStderrOnFailure
+go-case,internal/session_manager,,TestPortForwardOutputWriteFailure
+go-case,internal/session_manager,,TestPortForwardReleasesOutputFile
 go-case,internal/session_manager,,TestPortForwardStartupDeadline
 go-case,internal/session_manager,,TestPortForwardStartupDeadline/listener_outlives_startup_deadline
 go-case,internal/session_manager,,TestPortForwardStartupDeadline/plugin_stalls_before_listening
@@ -615,6 +642,9 @@ go-case,internal/view,,TestResolveTargetWaitsAfterClusterResolution
 go-case,internal/view,,TestTaskByARNUsesOnlyExactFullARN
 go-case,internal/view,,TestTaskOptionsUsesFallbackLabel
 go-case,pkg/command,,TestExecPluginLeavesRemoteDiagnosticsOnUserStreams
+go-case,pkg/command,,TestPortForwardClosedStdout
+go-case,pkg/command,,TestPortForwardClosedStdout/AWS-StartPortForwardingSession
+go-case,pkg/command,,TestPortForwardClosedStdout/AWS-StartPortForwardingSessionToRemoteHost
 go-case,pkg/command,,TestPortForwardPluginCallerDeadlineTerminatesSession
 go-case,pkg/command,,TestPortForwardPluginExpiryTerminatesSession
 go-case,pkg/command,,TestPortForwardPluginStartup
@@ -653,6 +683,9 @@ go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/access_denied
 go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/dial_failure
 go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/gateway_timeout
 go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/lost_response
+go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/proxy_dial_failure
+go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/proxy_host_not_found
+go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/response_read_failure
 go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/service_throttle
 go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/service_timeout
 go-case,pkg/command,,TestSessionCreationRetries/ExecuteCommand/throttled
@@ -663,6 +696,9 @@ go-case,pkg/command,,TestSessionCreationRetries/StartSession/access_denied
 go-case,pkg/command,,TestSessionCreationRetries/StartSession/dial_failure
 go-case,pkg/command,,TestSessionCreationRetries/StartSession/gateway_timeout
 go-case,pkg/command,,TestSessionCreationRetries/StartSession/lost_response
+go-case,pkg/command,,TestSessionCreationRetries/StartSession/proxy_dial_failure
+go-case,pkg/command,,TestSessionCreationRetries/StartSession/proxy_host_not_found
+go-case,pkg/command,,TestSessionCreationRetries/StartSession/response_read_failure
 go-case,pkg/command,,TestSessionCreationRetries/StartSession/service_throttle
 go-case,pkg/command,,TestSessionCreationRetries/StartSession/service_timeout
 go-case,pkg/command,,TestSessionCreationRetries/StartSession/throttled
@@ -750,15 +786,21 @@ go-declaration,cmd/root_test.go,168,TestVersionCommandsReturnWriteErrors
 go-declaration,cmd/update/candidate_timeout_test.go,10,TestVerifyCandidateVersionTimesOutWithoutCallerDeadline
 go-declaration,cmd/update/concurrent_update_test.go,17,TestConcurrentUpdatesKeepNewerInstallation
 go-declaration,cmd/update/concurrent_update_test.go,47,TestUpdateCommitLocksOnlyItsTarget
-go-declaration,cmd/update/concurrent_update_test.go,97,TestUpdateChecksIdentityAndVersionAtCommit
-go-declaration,cmd/update/concurrent_update_test.go,129,TestUpdateRequiresReadableVersionAtCommit
-go-declaration,cmd/update/concurrent_update_test.go,146,TestUpdateVersionPrecedence
+go-declaration,cmd/update/concurrent_update_test.go,92,TestUpdateChecksIdentityAndVersionAtCommit
+go-declaration,cmd/update/concurrent_update_test.go,124,TestUpdateRequiresReadableVersionAtCommit
+go-declaration,cmd/update/concurrent_update_test.go,141,TestUpdateRejectsTargetSymlinkCreatedDuringRecheck
+go-declaration,cmd/update/concurrent_update_test.go,159,TestUpdatePreservesChmodDuringVersionRecheck
+go-declaration,cmd/update/concurrent_update_test.go,185,TestUpdateLockSurvivesTargetRename
+go-declaration,cmd/update/concurrent_update_test.go,211,TestUpdateRejectsSidecarSymlink
+go-declaration,cmd/update/concurrent_update_test.go,227,TestUpdateVersionPrecedence
 go-declaration,cmd/update/install_permissions_test.go,10,TestReplaceExecutablePreservesOrdinaryPermissions
 go-declaration,cmd/update/install_permissions_test.go,59,TestReplaceExecutableRequiresInstalledPermissions
 go-declaration,cmd/update/install_test.go,40,TestVerifyCandidateVersion
 go-declaration,cmd/update/install_test.go,192,TestReplaceExecutablePreservesLegacySentinel
 go-declaration,cmd/update/install_test.go,234,TestReplaceExecutableSuccess
 go-declaration,cmd/update/install_test.go,272,TestReplaceExecutableFailureCleansUpOnlyOwnTemp
+go-declaration,cmd/update/install_unix_test.go,15,TestUpdateReusesWritableLockFile
+go-declaration,cmd/update/install_unix_test.go,43,TestUpdatePreservesInstalledOwnership
 go-declaration,cmd/update/orchestration_test.go,27,TestUpdaterInstallsOnlyAfterVerification
 go-declaration,cmd/update/orchestration_test.go,61,TestUpdaterStagesCandidateBesideExecutable
 go-declaration,cmd/update/orchestration_test.go,93,TestUpdaterLeavesExecutableUntouchedOnChecksumMismatch
@@ -777,11 +819,11 @@ go-declaration,cmd/update/release_origin_test.go,15,TestProductionReleaseDiscove
 go-declaration,cmd/update/release_origin_test.go,42,TestProductionUpdaterInstallsReleaseFromGitHubCDN
 go-declaration,cmd/update/release_test.go,12,TestChecksumForAsset
 go-declaration,cmd/update/release_test.go,120,TestVerifyFileSHA256
-go-declaration,cmd/update/size_limits_test.go,16,TestUpdateSizeLimits
-go-declaration,cmd/update/size_limits_test.go,91,TestDownloadAssetStopsAtSizeLimit
-go-declaration,cmd/update/size_limits_test.go,127,TestExtractCandidateHonorsCancellation
-go-declaration,cmd/update/target_install_test.go,14,TestUpdateInstalledTargetFiles
-go-declaration,cmd/update/target_install_test.go,74,TestUpdateGoRunTargetFiles
+go-declaration,cmd/update/size_limits_test.go,17,TestUpdateSizeLimits
+go-declaration,cmd/update/size_limits_test.go,103,TestDownloadAssetStopsAtSizeLimit
+go-declaration,cmd/update/size_limits_test.go,139,TestExtractCandidateHonorsCancellation
+go-declaration,cmd/update/target_install_test.go,18,TestUpdateInstalledTargetFiles
+go-declaration,cmd/update/target_install_test.go,96,TestUpdateGoRunTargetFiles
 go-declaration,cmd/update/update_test.go,26,TestUpdateHelpDocumentsVerificationAndReplacement
 go-declaration,cmd/update/update_test.go,53,TestFetchLatestReleaseUsesInjectedClientWithoutAuthorization
 go-declaration,cmd/update/update_test.go,86,TestFetchLatestReleaseDoesNotMutateInjectedClient
@@ -817,6 +859,7 @@ go-declaration,internal/input/func_test.go,89,TestInputFileUnicodeRoundTrip
 go-declaration,internal/input/make_input_file_atomic_test.go,19,TestMakeInputFileWriteFailure
 go-declaration,internal/input/make_input_file_atomic_test.go,81,TestMakeInputFileConcurrentCreate
 go-declaration,internal/input/make_input_file_atomic_test.go,121,TestMakeInputFileForceReplacesOnlyTheNamedFile
+go-declaration,internal/input/read_highfd_test.go,15,TestReadInputHighFD
 go-declaration,internal/input/read_stream_test.go,16,TestReadInputFIFO
 go-declaration,internal/input/resolve_test.go,11,TestResolveExecPrecedence
 go-declaration,internal/input/resolve_test.go,31,TestResolveExecUsesDefaultWithoutFileOrOverride
@@ -832,6 +875,12 @@ go-declaration,internal/input/resolve_test.go,216,TestResolveRemotePortForwardDe
 go-declaration,internal/input/resolve_test.go,231,TestResolveRemotePortForwardReturnsZeroValueOnValidationError
 go-declaration,internal/input/template_fifo_test.go,13,TestMakeInputFileRefusesFIFOWithoutReader
 go-declaration,internal/input/template_fifo_test.go,42,TestMakeInputFileDoesNotWriteToConnectedFIFO
+go-declaration,internal/input/template_force_linux_test.go,14,TestTemplateForceLinuxACL
+go-declaration,internal/input/template_force_linux_test.go,68,TestTemplateForceRefusesUnsupportedSecurityMetadata
+go-declaration,internal/input/template_force_test.go,15,TestTemplateForceRequiresWriteAccess
+go-declaration,internal/input/template_force_test.go,52,TestTemplateForcePreservesWriteOnlyAccessAndOwnership
+go-declaration,internal/input/template_force_test.go,100,TestTemplateForceStalePublication
+go-declaration,internal/input/template_force_test.go,140,TestTemplateForceChangeBeforeOpen
 go-declaration,internal/input/validate_test.go,8,TestValidatePortForward
 go-declaration,internal/input/validate_test.go,100,TestValidateExecRejectsNegativeWaitAndBlankCommand
 go-declaration,internal/input/validate_test.go,112,TestValidateExecAcceptsCommandAndNonNegativeWait
@@ -847,7 +896,9 @@ go-declaration,internal/listview/simple_test.go,23,TestRenderOptionsReturnsNoIte
 go-declaration,internal/listview/simple_test.go,40,TestModelEnterSelectsValueWhenLabelsAreDuplicated
 go-declaration,internal/listview/small_terminal_test.go,13,TestPickerKeepsHighlightedTaskVisible
 go-declaration,internal/listview/small_terminal_test.go,68,TestPickerFiltersOnFullServiceNameAndTaskID
-go-declaration,internal/session_manager/port_startup_test.go,12,TestPortForwardStartupDeadline
+go-declaration,internal/session_manager/port_startup_test.go,14,TestPortForwardReleasesOutputFile
+go-declaration,internal/session_manager/port_startup_test.go,40,TestPortForwardOutputWriteFailure
+go-declaration,internal/session_manager/port_startup_test.go,58,TestPortForwardStartupDeadline
 go-declaration,internal/session_manager/preflight_timeout_test.go,9,TestPreflightAllowsSlowVersionResponse
 go-declaration,internal/session_manager/session_response_env_test.go,20,TestPluginSessionResponseTransport
 go-declaration,internal/session_manager/session_response_env_test.go,62,TestPluginVersionProbeKeepsStderrOnFailure
@@ -907,6 +958,7 @@ go-declaration,pkg/command/exec_test.go,228,TestStartExecSessionWrapsExecuteComm
 go-declaration,pkg/command/exec_test.go,252,TestStartExecSessionValidatesExecuteCommandResponseAndCleansUp
 go-declaration,pkg/command/exec_test.go,307,TestStartExecSessionValidatesDescribeTasksResponseAndCleansUp
 go-declaration,pkg/command/exec_test.go,385,TestStartExecSessionJoinsValidationAndTerminateErrors
+go-declaration,pkg/command/port_output_unix_test.go,37,TestPortForwardClosedStdout
 go-declaration,pkg/command/port_startup_test.go,16,TestPortForwardPluginStartup
 go-declaration,pkg/command/port_startup_test.go,71,TestPortForwardPluginExpiryTerminatesSession
 go-declaration,pkg/command/port_startup_test.go,92,TestPortForwardPluginCallerDeadlineTerminatesSession
@@ -920,8 +972,8 @@ go-declaration,pkg/command/portforward_test.go,237,TestStartPortForwardSessionRe
 go-declaration,pkg/command/portforward_test.go,273,TestStartPortForwardSessionTerminatesWhenStartedResponseIsInvalid
 go-declaration,pkg/command/portforward_test.go,324,TestStartPortForwardSessionJoinsValidationAndTerminateErrors
 go-declaration,pkg/command/session_creation_retry_test.go,21,TestSessionCreationRetries
-go-declaration,pkg/command/session_creation_retry_test.go,102,TestSessionCreationRetriesBeforeDispatch
-go-declaration,pkg/command/session_creation_retry_test.go,118,TestSessionCreationRetriesAreOperationScoped
+go-declaration,pkg/command/session_creation_retry_test.go,112,TestSessionCreationRetriesBeforeDispatch
+go-declaration,pkg/command/session_creation_retry_test.go,128,TestSessionCreationRetriesAreOperationScoped
 go-declaration,pkg/command/session_identity_test.go,14,TestRemoteSessionUsesAWSIssuedID
 go-declaration,pkg/command/session_test.go,14,TestRemoteSessionTerminatesWhenPluginFails
 go-declaration,pkg/command/session_test.go,51,TestRemoteSessionDoesNotTerminateAfterSuccessfulPlugin
@@ -935,12 +987,28 @@ go-declaration,pkg/port/available_test.go,57,TestAvailablePortPreservesListenErr
 go-declaration,pkg/port/available_test.go,71,TestAvailablePortPreservesCloseError
 go-declaration,pkg/port/available_test.go,92,TestAvailablePortIsReleasedBeforeReturn
 go-declaration,plugin_signals_unix_test.go,18,TestInteractivePluginSignals
-ruby-case,script/release-test-gate_test.rb,11,test_publication_waits_for_success_on_the_resolved_sha
-ruby-case,script/release-test-gate_test.rb,27,test_release_pr_dispatches_test_at_its_head
+ruby-case,script/release-draft_test.rb,107,test_selects_the_original_draft_for_automatic_and_named_runs
+ruby-case,script/release-draft_test.rb,119,test_rejects_tag_already_moved_at_selection
+ruby-case,script/release-draft_test.rb,128,test_rejects_conflicting_action_sha_and_historical_branch_targets
+ruby-case,script/release-draft_test.rb,140,test_resumes_partial_uploads_and_preserves_published_assets
+ruby-case,script/release-draft_test.rb,160,test_older_retry_preserves_a_newer_latest_release
+ruby-case,script/release-draft_test.rb,167,test_extra_asset_blocks_all_changes
+ruby-case,script/release-draft_test.rb,177,test_fresh_build_replaces_only_outdated_files_of_the_selected_draft
+ruby-case,script/release-draft_test.rb,188,test_missing_remote_digest_prevents_publication
+ruby-case,script/release-draft_test.rb,194,test_missing_local_file_prevents_upload
+ruby-case,script/release-draft_test.rb,201,test_rechecks_all_remote_assets_after_upload
+ruby-case,script/release-draft_test.rb,210,test_rechecks_the_tag_and_the_selected_draft_after_upload
+ruby-case,script/release-test-gate_test.rb,14,test_named_retries_have_their_own_queue_and_publish_by_tag
+ruby-case,script/release-test-gate_test.rb,23,test_publication_waits_for_success_on_the_resolved_sha
+ruby-case,script/release-test-gate_test.rb,45,test_tag_and_snapshot_build_once_and_propagate_packaging_failure
+ruby-case,script/release-test-gate_test.rb,68,test_pr_snapshot_and_tagged_release_share_the_native_matrix
+ruby-case,script/release-test-gate_test.rb,85,test_verification_and_publication_download_the_same_build_artifact
+ruby-case,script/release-test-gate_test.rb,101,test_release_pr_dispatches_test_at_its_head
 ruby-suite,script/release-draft_test.rb,,release-draft_test.rb
 ruby-suite,script/release-test-gate_test.rb,,release-test-gate_test.rb
-sha256,.github/workflows/release-snapshot.yml,,42dd15185bc195b596578fb424d8036b475591745d47146eb123361e31aba15e
-sha256,.github/workflows/release.yml,,6e5879f5553df5810a230479f7aacdb43d7f21fe22feb27a40897e8b8f314d53
+sha256,.github/workflows/release-artifacts.yml,,863ddb14e8de47e868c936603f62f0391715b851e83beb0d8bbfdb075b208b31
+sha256,.github/workflows/release-snapshot.yml,,f9db7c5ca95eaae45fd844618b5552296e7b5c5f464cdf25ba0abba6c403cb17
+sha256,.github/workflows/release.yml,,522a33586c0363809c56d6ae652e1e48d1940d050528b676baad432d18da546e
 sha256,.github/workflows/terraform.yml,,81fd081f03c993e626dcc80db29d7cca53515c2ed5bdc19dc390af96f6c16430
 sha256,.github/workflows/test.yml,,0878a9de337356f38b82c242c3e15a33d63a3339bc985ae650c99e6ce1116686
 sha256,cmd/exec/exec.go,,7d5f65ab276086758f2229a41adc4268dbb764cfe3602987db792c89fc74bbaf
@@ -960,22 +1028,25 @@ sha256,cmd/root.go,,4a062f856a32bbcda33e037e0112ec446d43908787a7ded9fe9f8940a902
 sha256,cmd/root_isolation_test.go,,3c3d396a3988ce7257933d73002d0acad64c7c70ae6ca62714566427ebce7117
 sha256,cmd/root_test.go,,e89b81069cfd5bcc49b135daf3649d2b6fafb170014f1d7fa20c43b8b183cccc
 sha256,cmd/update/candidate_timeout_test.go,,010dfc832d520171cd0a57959886981304583673024870938730e30783e5d4af
-sha256,cmd/update/concurrent_update_test.go,,0447c08de133adbcc380592ed3b26a17ab57938861a213a47e7e1356a234b569
-sha256,cmd/update/install.go,,ebb3d00a8a44277985f33be88d98ea1d59aa1d986d50a610d8c17f70fa7060ef
-sha256,cmd/update/install_permissions_test.go,,d39d862a70b4fc3fe219ac0348a4cd25f1d9cc0e3045a8b54d969ae0716bcad3
-sha256,cmd/update/install_test.go,,9019b7088c7d3e02a6b2733cd79b54216a6c52ba9907fb47faed6b2edbc00382
+sha256,cmd/update/concurrent_update_test.go,,a7832c26048c5a477bc3c75d03f90e3d3d0cfb6117561ca5827715e565f7e790
+sha256,cmd/update/install.go,,bfbd2d35522dce4741d7331f840dd2f88b4074a6098da8fe48fbad90a5415122
+sha256,cmd/update/install_permissions_test.go,,dc5cc94364b23db4398fca8cf8a9a755088f5e9487995ad42b4685c581632cea
+sha256,cmd/update/install_test.go,,cb6d615056cd28ef7c7027cfed7f1a94598de778fb7bf920cb5b3b379b049a48
+sha256,cmd/update/install_unix_test.go,,c2af6e4e149fb1aa7d979314a06e8a000f97f3effd716dabf2d34dd9c09f361a
 sha256,cmd/update/limits.go,,38b666400872e5806b7e0db7f26e0420a5be05840ed807ae49bf07b25b507908
-sha256,cmd/update/lock_other.go,,f44a07102ad79a3cca738a5989a776ea360853095f5b5e1ab38447c8cef06752
-sha256,cmd/update/lock_unix.go,,535dd7542789756d8f07ea56ff1455d8093c48dcb0e3aa11228768d647ef195a
+sha256,cmd/update/lock_other.go,,e5636a146de8204e90aeabaddd2c0fa44e2e78e24d242b6ec7ccffed15448b08
+sha256,cmd/update/lock_unix.go,,be9ddf25ed8ed23214cdb70eb702c64950b43afbdd13e53934af0ea4c388691e
 sha256,cmd/update/orchestration_test.go,,dba17a0d25fb90d5cc73eb23b1baf1a2165af068f1cfae0cbca3f5a8e759abb6
 sha256,cmd/update/path_test.go,,fee3af137dcc0bcaf9913c9e6dff0d516834cdf85c744f20d2d9f4c535a39461
 sha256,cmd/update/release.go,,761f0faa276267847dec178aff485f32a52b0a18c29b4143b8347f32fad60822
 sha256,cmd/update/release_origin_test.go,,2c766d70679991e6fdbbf2394cf6db31e363ac0da69f392b7560695ba37536fb
 sha256,cmd/update/release_test.go,,3e877dced2208cd15949db235a3447198b18a3fd648bcf4da8b94aad65dc2e9f
-sha256,cmd/update/size_limits_test.go,,c210fa4e772b6e0c9f5e9bbbee35ca2c572bc44a9ac4984557118ebe4045b238
-sha256,cmd/update/target_install_test.go,,809b518d21de67d704e378ac81685684be287a47572f24caae6dfc20fd65cb8b
+sha256,cmd/update/size_limits_test.go,,003c41de6e31dd0cb1baa39f2cf3bc0c028d01c4f9dee5365847a96d8f8a4137
+sha256,cmd/update/target_darwin.go,,f8411992c28727c3565ac4d5f9718430bc2d22929f409a4271343b68df31f3d8
+sha256,cmd/update/target_install_test.go,,20e538cd3edb9042cdd6bed60d58e51cc4d1039a34e7093009a69c0b9c35f23d
+sha256,cmd/update/target_linux.go,,b810c805b144c4ffcc089e898a44080e62be0df5cef7f4194388d5995ccaca87
 sha256,cmd/update/testdata/tnnl/main.go,,efdcf62963f79b75cc923cc2a03baaa1c5ac888e5d7ffd8ae49a984f3c7d7f85
-sha256,cmd/update/update.go,,45bc1ddf3819a431429ed7fddd60f2ae8c121c7ac619afe6c97767a7608e842b
+sha256,cmd/update/update.go,,ce115177e0e1a7ea4ba3902a8b922ea7e4fbcf13833f3a53f69d9728d336d0d7
 sha256,cmd/update/update_test.go,,a9bc90d95e639b54d0789010f36da0b7481a9f56749a8790aedb16629a509f80
 sha256,input_file_cli_test.go,,5ea60593cd1a8729c44b42f4489e356c6ac68b1dda825146d95ef9f2af24a7de
 sha256,internal/buildinfo/version.go,,32861e7762bf7c7c6cbb8c51130f70cba8333c51f8650b5dc3a6e84f92b77211
@@ -989,11 +1060,14 @@ sha256,internal/handler/portforward.go,,503d17a87e93258397e19a599c011eaaa4898508
 sha256,internal/handler/portforward_local_port_test.go,,f532d08e6bc70f971fffd649428d8d393971c0e4bf4b6e74f55a7e5698e1c466
 sha256,internal/handler/portforward_test.go,,b2e5733f5118f0fd036aef0997c06c7f00d5812ca0152507a374f2d5097aa4b8
 sha256,internal/handler/ssm_endpoint_test.go,,747c99d2ed6a82bcd15fc33ef2a0154929c6280f0cee80cacc853cf05949cc9f
-sha256,internal/input/func.go,,bb1472ecdbe0cf107f8019a3ee7b0a908668d4a8b7adf53a7248f3c2fe890fa1
+sha256,internal/input/func.go,,ef845774cd62efa782d43de24dde3a5bf7b4b04654d0cff316e4ef6a7a6de442
 sha256,internal/input/func_test.go,,e98e6eff2a99c21b387870e4649fe7b9b07a768ce7aa993e877e1d1e8ade69b3
 sha256,internal/input/input.go,,2d791a20f927d61f797f71ef4e489a5e0fd2066167a68af70a6925233dc9c53f
 sha256,internal/input/make_input_file_atomic_test.go,,05c4bec528b1824a9a2dcc1aab3495353d9312d1c9d3a219eba11b0449512db3
-sha256,internal/input/read.go,,1a4307ed00dbf562e2d26b80c21de5231aac0f413e9adf4232fe86f51ebc6ac3
+sha256,internal/input/read.go,,a64e19450417168823cbdb1a692170a9094ad30df57b17718ef4263e2f5622bf
+sha256,internal/input/read_darwin.go,,f3b63feec29e1a470eebd26804fe8b0656c8b71cfe8751584fb04942f92dd889
+sha256,internal/input/read_highfd_test.go,,7cb030b5fd8a49506a2b86a5571bc3bc7b0cb7a465ad4bf5021ba1126cb32230
+sha256,internal/input/read_linux.go,,300389d54c0e7bc317671a8c88ac33eb00ce62c0f5e4d3bd7db0aa8aaf20037c
 sha256,internal/input/read_other.go,,5c68f3c6ab994808b777a6a35b382e80232cb7058e68a157e5d8a824d21fd102
 sha256,internal/input/read_stream_test.go,,3c9b6ddc19ca9cc76392963d7833e8823aa9952b5f49d01c0cec64bc8d03f6b4
 sha256,internal/input/rename_darwin.go,,57074ed5556b5a2e590602b5c959a23401bb53e817fe34c0ecb32fd3b1610568
@@ -1001,7 +1075,17 @@ sha256,internal/input/rename_linux.go,,b21c807a992f1ad3c67fdf7f5ea0b9b1220cbc314
 sha256,internal/input/rename_other.go,,6e5b194a5ea4abcf5755a9267d8b16edeb1d83c8789abbce0908ae91331d837f
 sha256,internal/input/resolve.go,,151a3c840ac48fa2727037dfd5bc11427f3f2006bf439d6477ad64d2cd790e9f
 sha256,internal/input/resolve_test.go,,660e9e8821abcdc3facdd2cbe7a498fe8532a6ef78554e44fa2bda42611f29d4
+sha256,internal/input/template_acl_darwin.go,,237eb85897281efe15ea4f58bd4e5f648f6c21cdeca15e63a2b9cc20a6956b6a
+sha256,internal/input/template_acl_linux.go,,37c9ba68b9695c98777fc6fa249dd843026442a84d1d87b43f19e7ee1e5fb128
 sha256,internal/input/template_fifo_test.go,,396f12d7ba4c23d7558f0fba66e1cd2cc200a6c5ec017f4ff3af49f9c14d8df3
+sha256,internal/input/template_force_darwin_test.go,,1116481a4ce996b1723a060f24f650ca7918792d1cfba75fba34aa12bba105da
+sha256,internal/input/template_force_linux_test.go,,3e2ec683e2dccfe8f0841fd13af7cffa1d9986f54288ec75604f4fc8f749aaf1
+sha256,internal/input/template_force_other_test.go,,48cb23a98f3adcf8609c986e88ae3960eff60321dbc93de741445450a6024237
+sha256,internal/input/template_force_test.go,,4df09a6091a650e3660f89027bb4e87ab95bbf4d4492dcdd33923933a47316ca
+sha256,internal/input/template_original_other.go,,fc9c9fe491c85b4a72a5f3d212b5891ebae1556af7db361a3169cd94a4587795
+sha256,internal/input/template_original_unix.go,,cfa435e3a9be65a785e1849586fa37a836b41aca7b7e3ec4a26a29a8001b6b16
+sha256,internal/input/template_publish.go,,d56ca9aa9b0d323e0242b5e1a8a04f0639ed18501d1cae0ff81846777bdf1f76
+sha256,internal/input/template_xattr_linux.go,,94e6e029520e0347496407be5ac10b292f8a8df8c7389b71ee04b3abfb9f16af
 sha256,internal/input/validate.go,,8118dcb34e5cab1211e49a42a2322c2f9016a91e4c1721457378b1c52e918591
 sha256,internal/input/validate_test.go,,7978daf3e6cc8e975b6077fb8ebe7d0ae9a76f48f2fcc7688e1c2632abfcba9f
 sha256,internal/listview/chooser_context_test.go,,a64c74329085bfdb16205adfa59693c7a8403831dcb10df76d06c6180d41ad2a
@@ -1010,11 +1094,15 @@ sha256,internal/listview/picker_keys_test.go,,7595f61a831707115e81826450e85e00b9
 sha256,internal/listview/simple.go,,1d934a42611c9573305d49d1ab252caf8fd0a3d61bd38efbe4c6cea6ded49ac0
 sha256,internal/listview/simple_test.go,,1c4427e989cdefd598d15847bc61d96376e6379a0fa7821e2a0fdf29ba988fd8
 sha256,internal/listview/small_terminal_test.go,,a3c95ac2d5237a7d2c60d5a24bcebbd46a220a5e1e277037191559f4d360bf5b
-sha256,internal/session_manager/port_startup.go,,69d3b2637607d7888f6d16cdb4fc1cae65aada1ab452ad7f7fe8d8c72fd1a0eb
-sha256,internal/session_manager/port_startup_test.go,,e39113264cad598efcbf5aefa93bc262358f9c177a868dd37762f1ea82a3780b
+sha256,internal/session_manager/foreground_darwin.go,,6390ef2806afc671623b53d9c1fb70d7d10aa18694fbd972d84a79574d7e805f
+sha256,internal/session_manager/foreground_other_unix.go,,d5fefa3f9bd6ec2bd5d242aeb9a0846813cf5953146667ebc100907248038387
+sha256,internal/session_manager/port_output_other.go,,f12eddd555e7450797f6d187a20130dd6b2b7a6f494e253e42b1933374b25b2e
+sha256,internal/session_manager/port_output_unix.go,,5938b3766e537a0b9143409bde1f3fd92b2d21d6315c820dc61de93988bd663c
+sha256,internal/session_manager/port_startup.go,,3057f5e4de5bffd07af41401866deaeb5d4c182b886049b114963429243b6768
+sha256,internal/session_manager/port_startup_test.go,,c0116efdf78703b9ff218ea48b431453a9418fb0c53d79f21ed2c6feb30435d2
 sha256,internal/session_manager/preflight_timeout_test.go,,d243c4e38a0c28f2dcaa9ed579969b5a333901bc29fad70970aa34e77dc53d7f
 sha256,internal/session_manager/process_other.go,,9df2dd57a4f9e858ee93989097e5db9bfa9dd0d4b727c98b05cae0c9a7310d14
-sha256,internal/session_manager/process_unix.go,,8f60e6146fafbbb14aa4114677eda494da92e7f10702a6301fd25eeb78a5f551
+sha256,internal/session_manager/process_unix.go,,a276398d74f2d2be504f411bf651f15287df44d41f7a233230b19e791952bf84
 sha256,internal/session_manager/session.go,,b4ef70e06a734384a6d8beb80888c9f3872683ef8a9914bf8368dcf7fe5fab3d
 sha256,internal/session_manager/session_response_env_test.go,,f3cf710f07c8887905117fcb9e9f5d53eb61660f4d50a267fb51b41c18c6995c
 sha256,internal/session_manager/session_test.go,,eec62751db1133ac048debdd01b25ff048833c7722e651930e3f820404ac7ead
@@ -1038,25 +1126,26 @@ sha256,main_input_stream_test.go,,56fbfd4e4a95ded1d304a27376a02a37f96b67ceba5731
 sha256,main_test.go,,6ff7ea321f6484ac267dd82069fc2a067c1afcdbcdcc003812886872beb38c41
 sha256,pkg/command/exec.go,,8236fac7dd3d78bd0ef1d669aa2f12c2c824944b8a956dcda5557cf755a62708
 sha256,pkg/command/exec_test.go,,261ced2f8e1ce41a736ef777c98a4f706c39b9b9714b32b12c3c0bcc348a9d5e
+sha256,pkg/command/port_output_unix_test.go,,651f04ad75745fb3f55ce6df0c4e3c2c0b1e186490cb3a3c43fd8f7fac0cc85c
 sha256,pkg/command/port_startup_test.go,,744ae588e7b697e1b668c7ffeb22adf87440bfb75f6cefac8e4c1387f913b4fb
 sha256,pkg/command/portforward.go,,7e8079fe59c1dcbf0a259c94eb7d9e6c26df4a4f222a3c9afd7b8e52efcda6cd
 sha256,pkg/command/portforward_test.go,,9bf7523731434f406eaa14b05a739ca15ab046ce183d7e37acdfefa85f3e2683
 sha256,pkg/command/session.go,,937177937004ebede347d3a0b1621e4719f1727fa23d50fe837fec0fe7196749
-sha256,pkg/command/session_creation_retry.go,,fb60eac1ef685cca8d78fe9d6b25fb18c58422d3ca75055c2a2f9e5e640006a4
-sha256,pkg/command/session_creation_retry_test.go,,83734e5641a0bd1deb7745a119c975de59df54fc2083b96cb1d275ae8a606cb0
+sha256,pkg/command/session_creation_retry.go,,94c34e0c07f86bc0df8723a991b64e8f28232e09a4516055374391154e376d88
+sha256,pkg/command/session_creation_retry_test.go,,f5109b5a34a1a681a4fc159ee11747cb0339bbba749d4cc975d7d98e8d3992b2
 sha256,pkg/command/session_identity_test.go,,e4f51ababf6ea59779ee284815fb7fd09909e1fb848e7183426bb3474133bae2
 sha256,pkg/command/session_test.go,,5cfcb91381f168d38798ad5e39bbc77bde957cc6be6cbe56a0d09f747a18b680
 sha256,pkg/port/available.go,,a346213ceb7bd4747dc1161c867b2e0774d098b7288de06eb9f31729eff76ee7
 sha256,pkg/port/available_test.go,,b40b0759c7f279d4f2379e5a3e2393b618cf71402598a974f125be7876d76207
-sha256,plugin_signals_unix_test.go,,110f9631f5d349bbb1d064375fb95b07bf3256306b334cd7152984becdb2c381
+sha256,plugin_signals_unix_test.go,,a8bbe1aaf10c50448e8b8ac9e9c9136ccb5e3c664d330d7ec50720e64c3fcf80
 sha256,positional_args_test.go,,218fca7b298a5b41c2bd4c2675e7abf3fb20d8dca6af1715e7fa73e5c89aa0ba
-sha256,script/release-draft_test.rb,,8b45ee6c2398f0d57c23feb8c2ba10166339e844f3e0cdf7b32d856c6e8fc176
-sha256,script/release-test-gate_test.rb,,8ddda0c8c7df8dc4773af7fbc117a97ab4d5e5bd82624f63869aa8c509c8323b
+sha256,script/release-draft_test.rb,,1b3071e634a56b4889500b5344abfeadf0457b8afbd402e2f23b30fd4c9fbd9a
+sha256,script/release-test-gate_test.rb,,26ad759cf4a56a243ce85ad81719bdac7d8dbfea3ebbd55253b24237083f7302
 sha256,script/test-inventory.go,,41e10d567880472d474a300f51d615b25b7341166d831af2b39263b55caa3aec
 sha256,script/test-inventory.sh,,aef2ed3f0ccec60f77ee467e334246514fd77b345f45597a2605e2f097d6c142
 sha256,script/test-inventory_test.sh,,6ad21ef0f551322b527151b2fa302969a97d8a347be058e76c0158823990f7b7
 sha256,script/verify-release-artifacts.sh,,6a3f6cebc3e52cdcacb3f941f0f00f25e85e5f95424122a9886eef3020e14b34
-sha256,script/verify-release-artifacts_test.sh,,43283790afb17811f25f24d5e42e1d445ff5e914933b7da4d803dd6f6ae1e5ae
+sha256,script/verify-release-artifacts_test.sh,,253a509042ce04667e6a6c60a6c64f30faa0f78316acc71ca609b537ef5c77b8
 sha256,terraform/ecs.tf,,59ff70bb2ba58c30c9b7a267b296245dbb762151e6dcd807b0c2ac0d8ffca93d
 sha256,terraform/main.tf,,aa98e97e09cd3f714d25a9e7bcac4ba3350580988ee1949dd1210842d5ad84a1
 sha256,terraform/network.tf,,d7604e4651bf517bc401861e96542a700b078ebbc3d66494103e2b6ad171a2ea
@@ -1066,22 +1155,22 @@ sha256,terraform/tests/ecs_exec_channels.tftest.hcl,,bb35fa2e88df5e9fca9fa636f90
 sha256,terraform/tests/rds_access.tftest.hcl,,9a0b24e63ed455648494ea49b702363debee3bc0a3c3eb224792e42e0d969f89
 sha256,terraform/tests/rds_mysql_support.tftest.hcl,,4c062608f60074c39044b5e4b3f78248ed0579c0f133bebb47b48f6af809d478
 sha256,terraform/tests/regional_subnets.tftest.hcl,,770ae44c9fe3ec6b442ac5119582ecb6eaa7a9e31b4dc56af66a92ccb404d3ca
-shell-case,script/verify-release-artifacts_test.sh,121,valid release
-shell-case,script/verify-release-artifacts_test.sh,125,unlisted publishable asset
-shell-case,script/verify-release-artifacts_test.sh,130,unordered GNU binary checksum entries
-shell-case,script/verify-release-artifacts_test.sh,134,asset missing from manifest
-shell-case,script/verify-release-artifacts_test.sh,142,corrupt non-native checksum
-shell-case,script/verify-release-artifacts_test.sh,149,duplicate checksum
-shell-case,script/verify-release-artifacts_test.sh,153,missing platform and checksum
-shell-case,script/verify-release-artifacts_test.sh,157,wrong non-native CPU
-shell-case,script/verify-release-artifacts_test.sh,161,wrong non-native format
-shell-case,script/verify-release-artifacts_test.sh,165,missing non-native executable
-shell-case,script/verify-release-artifacts_test.sh,170,development version
-shell-case,script/verify-release-artifacts_test.sh,172,unsupported asset
-shell-case,script/verify-release-artifacts_test.sh,173,invalid tag
-shell-case,script/verify-release-artifacts_test.sh,179,missing checksum tool
-shell-case,script/verify-release-artifacts_test.sh,183,snapshot release
-shell-case,script/verify-release-artifacts_test.sh,184,snapshot requires opt-in
+shell-case,script/verify-release-artifacts_test.sh,135,valid release
+shell-case,script/verify-release-artifacts_test.sh,139,unlisted publishable asset
+shell-case,script/verify-release-artifacts_test.sh,144,unordered GNU binary checksum entries
+shell-case,script/verify-release-artifacts_test.sh,148,asset missing from manifest
+shell-case,script/verify-release-artifacts_test.sh,156,corrupt non-native checksum
+shell-case,script/verify-release-artifacts_test.sh,163,duplicate checksum
+shell-case,script/verify-release-artifacts_test.sh,167,missing platform and checksum
+shell-case,script/verify-release-artifacts_test.sh,171,wrong non-native CPU
+shell-case,script/verify-release-artifacts_test.sh,175,wrong non-native format
+shell-case,script/verify-release-artifacts_test.sh,179,missing non-native executable
+shell-case,script/verify-release-artifacts_test.sh,184,development version
+shell-case,script/verify-release-artifacts_test.sh,190,unsupported asset
+shell-case,script/verify-release-artifacts_test.sh,191,invalid tag
+shell-case,script/verify-release-artifacts_test.sh,197,missing checksum tool
+shell-case,script/verify-release-artifacts_test.sh,201,snapshot release
+shell-case,script/verify-release-artifacts_test.sh,202,snapshot requires opt-in
 shell-suite,script/test-inventory_test.sh,,test-inventory_test.sh
 shell-suite,script/verify-release-artifacts_test.sh,,verify-release-artifacts_test.sh
 terraform-case,terraform/tests/demo_spot.tftest.hcl,8,spot_association_requires_cluster
