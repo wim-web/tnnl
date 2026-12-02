@@ -3,8 +3,10 @@ package input
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func validatePort(name, value string, required bool) error {
@@ -35,12 +37,15 @@ func validatePort(name, value string, required bool) error {
 }
 
 func ValidateExec(v ExecInput) error {
+	const maxWaitSeconds = math.MaxInt64 / int64(time.Second)
 	var errs []error
 	if strings.TrimSpace(v.Cmd) == "" {
 		errs = append(errs, errors.New("command is required"))
 	}
 	if v.Wait < 0 {
 		errs = append(errs, errors.New("wait must be non-negative"))
+	} else if v.Wait > maxWaitSeconds {
+		errs = append(errs, fmt.Errorf("wait must be at most %d seconds", maxWaitSeconds))
 	}
 	return errors.Join(errs...)
 }
