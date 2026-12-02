@@ -41,6 +41,18 @@ tnnl --help
 tnnl exec --help
 ~~~
 
+## SSMエンドポイント
+
+ECS Execとポートフォワードでは、SSMクライアントが選んだカスタムURLをプラグインに渡します。
+URLは `AWS_ENDPOINT_URL_SSM`、`AWS_ENDPOINT_URL`、またはAWSプロファイルの
+`endpoint_url`（SSM用の `services` 設定を含む）で指定できます。
+
+`AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true` でカスタムURLを無効にした場合や、
+URLの指定がない場合、Session Manager Plugin 1.2.889.0はリージョンと
+FIPS・デュアルスタックの設定から接続先を決めます。
+SSMのSDKは、カスタムURLとFIPSまたはデュアルスタックを併用するとエラーを返します。
+[プラグインが再接続時に使うSSM設定](https://github.com/aws/session-manager-plugin/blob/1.2.889.0/src/sessionmanagerplugin/session/sessionhandler.go#L136-L149)
+
 ## Update
 
 最新releaseへ更新するには、次を実行します。
