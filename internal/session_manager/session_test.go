@@ -25,6 +25,7 @@ const (
 	helperModeBlock       = "block"
 	helperModeMarkStart   = "mark-start"
 	helperModeVersion     = "version"
+	helperModeSlowVersion = "slow-version"
 	helperModePipeParent  = "pipe-parent"
 	helperModePipeChild   = "pipe-child"
 	helperChildStartedEnv = "SESSION_MANAGER_HELPER_CHILD_STARTED"
@@ -53,6 +54,9 @@ func runHelperProcess(mode string) {
 	}
 
 	switch mode {
+	case helperModeSlowVersion:
+		time.Sleep(1500 * time.Millisecond)
+		fallthrough
 	case helperModeVersion:
 		record := preflightProcessRecord{
 			Arguments:      os.Args[1:],
