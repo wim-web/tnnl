@@ -25,6 +25,10 @@ func TestCLIBinaryContracts(t *testing.T) {
 		t.Fatalf("build release-version CLI: %v\n%s", err, output)
 	}
 
+	t.Run("input file validation", func(t *testing.T) {
+		testCLIInputFileValidation(t, binary)
+	})
+
 	t.Run("linker version", func(t *testing.T) {
 		for _, tt := range []struct {
 			name string

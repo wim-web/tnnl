@@ -8,12 +8,12 @@ type EcsParameter struct {
 type ExecInput struct {
 	EcsParameter
 	Cmd  string `json:"command"`
-	Wait int    `json:"wait"`
+	Wait int64  `json:"wait"`
 }
 
 type ExecOverrides struct {
 	Command *string
-	Wait    *int
+	Wait    *int64
 }
 
 type PortForwardInput struct {

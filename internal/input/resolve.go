@@ -1,11 +1,14 @@
 package input
 
-import "strings"
+import (
+	"context"
+	"strings"
+)
 
-func ResolveExec(path string, overrides ExecOverrides) (ExecInput, error) {
+func ResolveExec(ctx context.Context, path string, overrides ExecOverrides) (ExecInput, error) {
 	resolved := ExecInput{Cmd: "sh", Wait: 0}
 	if path != "" {
-		if err := ReadInputFile(&resolved, path); err != nil {
+		if err := ReadInputFile(ctx, &resolved, path); err != nil {
 			return ExecInput{}, err
 		}
 	}
@@ -22,10 +25,10 @@ func ResolveExec(path string, overrides ExecOverrides) (ExecInput, error) {
 	return resolved, nil
 }
 
-func ResolvePortForward(path string, overrides PortForwardOverrides) (PortForwardInput, error) {
+func ResolvePortForward(ctx context.Context, path string, overrides PortForwardOverrides) (PortForwardInput, error) {
 	var resolved PortForwardInput
 	if path != "" {
-		if err := ReadInputFile(&resolved, path); err != nil {
+		if err := ReadInputFile(ctx, &resolved, path); err != nil {
 			return PortForwardInput{}, err
 		}
 	}
@@ -44,10 +47,10 @@ func ResolvePortForward(path string, overrides PortForwardOverrides) (PortForwar
 	return resolved, nil
 }
 
-func ResolveRemotePortForward(path string, overrides RemotePortForwardOverrides) (RemotePortForwardInput, error) {
+func ResolveRemotePortForward(ctx context.Context, path string, overrides RemotePortForwardOverrides) (RemotePortForwardInput, error) {
 	var resolved RemotePortForwardInput
 	if path != "" {
-		if err := ReadInputFile(&resolved, path); err != nil {
+		if err := ReadInputFile(ctx, &resolved, path); err != nil {
 			return RemotePortForwardInput{}, err
 		}
 	}
