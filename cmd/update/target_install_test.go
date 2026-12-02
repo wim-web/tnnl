@@ -205,7 +205,7 @@ func installLegacyFixture(t *testing.T, binDir string) {
 	if zipErr != nil {
 		t.Fatal(zipErr)
 	}
-	command := exec.CommandContext(t.Context(), "go", "install", "-modcacherw", mod.String())
+	command := exec.CommandContext(t.Context(), "go", "install", "-mod=mod", "-modcacherw", mod.String())
 	proxyURL := url.URL{Scheme: "file", Path: proxy}
 	command.Env = append(os.Environ(), "GOPROXY="+proxyURL.String(), "GOSUMDB=off", "GONOPROXY=none",
 		"GOMODCACHE="+t.TempDir(), "GOBIN="+binDir, "GOTOOLCHAIN=local")
