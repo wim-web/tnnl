@@ -23,6 +23,7 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect input file %q: %w", path, err)
 	}
+	var original *templateOriginal
 	if existing != nil {
 		if !force {
 			return fmt.Errorf("create input file %q: %w", path, os.ErrExist)
@@ -30,6 +31,11 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 		if !existing.Mode().IsRegular() {
 			return fmt.Errorf("replace input file %q: destination must be a regular file", path)
 		}
+		original, err = openTemplateOriginal(path, existing)
+		if err != nil {
+			return fmt.Errorf("open input file %q for replacement: %w", path, err)
+		}
+		defer original.Close()
 	}
 	dir, _ := filepath.Split(path)
 	if dir == "" {
@@ -39,13 +45,19 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 	if err != nil {
 		return fmt.Errorf("create input file %q: %w", path, err)
 	}
-	renamed := false
+	published := false
 	defer func() {
-		if !renamed {
+		if !published {
 			_ = os.Remove(file.Name())
 		}
 	}()
 
+	if original != nil {
+		if err := original.copyAccess(file); err != nil {
+			_ = file.Close()
+			return fmt.Errorf("preserve input file access %q: %w", path, err)
+		}
+	}
 	written, err := file.Write(jsonData)
 	if err == nil && written != len(jsonData) {
 		err = io.ErrShortWrite
@@ -55,8 +67,8 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 		return fmt.Errorf("write input file %q: %w", path, err)
 	}
 
-	if existing != nil {
-		if err := file.Chmod(existing.Mode().Perm()); err != nil {
+	if original != nil {
+		if err := original.finishMode(file); err != nil {
 			_ = file.Close()
 			return fmt.Errorf("preserve input file permissions %q: %w", path, err)
 		}
@@ -70,22 +82,10 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 		return fmt.Errorf("close input file %q: %w", path, err)
 	}
 
-	if force {
-		err = os.Rename(file.Name(), path)
-	} else {
-		err = renameTemplateNoReplace(file.Name(), path)
-		if errors.Is(err, errors.ErrUnsupported) {
-			// Older filesystems may support atomic hard links but not exclusive rename.
-			if err := os.Link(file.Name(), path); err != nil {
-				return fmt.Errorf("create input file %q: %w", path, err)
-			}
-			return nil
-		}
-	}
-	if err != nil {
+	if err := publishTemplate(file.Name(), path, original); err != nil {
 		return fmt.Errorf("publish input file %q: %w", path, err)
 	}
-	renamed = true
+	published = true
 	return nil
 }
 

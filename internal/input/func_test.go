@@ -66,7 +66,14 @@ func TestMakeInputFileRefusesExistingFileUnlessForced(t *testing.T) {
 		t.Fatalf("MakeInputFile(force=false) changed existing bytes: got %q, want %q", got, original)
 	}
 
-	if err := MakeInputFile(ExecInput{Cmd: "bash"}, path, true); err != nil {
+	err = MakeInputFile(ExecInput{Cmd: "bash"}, path, true)
+	if !supportsTemplateReplacement {
+		if !errors.Is(err, errors.ErrUnsupported) {
+			t.Fatalf("forced replacement on this platform = %v, want unsupported", err)
+		}
+		return
+	}
+	if err != nil {
 		t.Fatalf("MakeInputFile(force=true) error = %v", err)
 	}
 	got, err = os.ReadFile(path)
