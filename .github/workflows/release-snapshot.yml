@@ -1,0 +1,17 @@
+name: Release snapshot
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-snapshot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    uses: ./.github/workflows/release-artifacts.yml
+    with:
+      sha: ${{ github.sha }}

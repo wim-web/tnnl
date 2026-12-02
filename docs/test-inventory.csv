@@ -1,20 +1,25 @@
 kind,path,line,name_or_sha256
-ci-step,.github/workflows/release.yml,50,Install pinned tools
-ci-step,.github/workflows/release.yml,57,Build without publishing
-ci-step,.github/workflows/release.yml,62,Verify checksums and version
-ci-step,.github/workflows/release.yml,67,Publish the verified files
+ci-step,.github/workflows/release-artifacts.yml,34,Install pinned build tools
+ci-step,.github/workflows/release-artifacts.yml,40,Build the archives without publishing
+ci-step,.github/workflows/release-artifacts.yml,88,Verify archives and run the platform binary
+ci-step,.github/workflows/release.yml,41,Select the draft release
+ci-step,.github/workflows/release.yml,93,Start Test on the release PR head
+ci-step,.github/workflows/release.yml,145,Upload verified files and publish the draft
 ci-step,.github/workflows/terraform.yml,33,Check the demo and its mock plans
-ci-step,.github/workflows/test.yml,27,Install pinned tools
-ci-step,.github/workflows/test.yml,34,Download Go modules
-ci-step,.github/workflows/test.yml,37,Build with the minimum Go version
-ci-step,.github/workflows/test.yml,51,Check formatting
-ci-step,.github/workflows/test.yml,59,Vet
-ci-step,.github/workflows/test.yml,62,Test with race detector
-ci-step,.github/workflows/test.yml,67,Build development binary
-ci-step,.github/workflows/test.yml,84,Install pinned tools
-ci-step,.github/workflows/test.yml,91,Validate workflows
-ci-step,.github/workflows/test.yml,94,Validate release configuration
-ci-step,.github/workflows/test.yml,109,Test release artifact verifier
+ci-step,.github/workflows/test.yml,35,Install pinned tools
+ci-step,.github/workflows/test.yml,42,Download Go modules
+ci-step,.github/workflows/test.yml,45,Build with the minimum Go version
+ci-step,.github/workflows/test.yml,61,Check formatting
+ci-step,.github/workflows/test.yml,69,Vet
+ci-step,.github/workflows/test.yml,72,Test with race detector
+ci-step,.github/workflows/test.yml,84,Build development binary
+ci-step,.github/workflows/test.yml,102,Install pinned tools
+ci-step,.github/workflows/test.yml,109,Validate workflows
+ci-step,.github/workflows/test.yml,112,Validate release configuration
+ci-step,.github/workflows/test.yml,128,Install Go for the archive fixtures
+ci-step,.github/workflows/test.yml,134,Test release artifact verifier
+ci-step,.github/workflows/test.yml,137,Test draft release recovery
+ci-step,.github/workflows/test.yml,141,Test release workflow gates
 go-case,.,,TestCLIBinaryContracts
 go-case,.,,TestCLIBinaryContracts/input_file_validation
 go-case,.,,TestCLIBinaryContracts/input_file_validation/Unicode_case_variant
@@ -982,9 +987,30 @@ go-declaration,pkg/port/available_test.go,57,TestAvailablePortPreservesListenErr
 go-declaration,pkg/port/available_test.go,71,TestAvailablePortPreservesCloseError
 go-declaration,pkg/port/available_test.go,92,TestAvailablePortIsReleasedBeforeReturn
 go-declaration,plugin_signals_unix_test.go,18,TestInteractivePluginSignals
-sha256,.github/workflows/release.yml,,fa3e4a4d3a23f8d9bdb93deebf680dcfeb7ad7c168331a7dc08b4d213e62dc77
+ruby-case,script/release-draft_test.rb,107,test_selects_the_original_draft_for_automatic_and_named_runs
+ruby-case,script/release-draft_test.rb,119,test_rejects_tag_already_moved_at_selection
+ruby-case,script/release-draft_test.rb,128,test_rejects_conflicting_action_sha_and_historical_branch_targets
+ruby-case,script/release-draft_test.rb,140,test_resumes_partial_uploads_and_preserves_published_assets
+ruby-case,script/release-draft_test.rb,160,test_older_retry_preserves_a_newer_latest_release
+ruby-case,script/release-draft_test.rb,167,test_extra_asset_blocks_all_changes
+ruby-case,script/release-draft_test.rb,177,test_fresh_build_replaces_only_outdated_files_of_the_selected_draft
+ruby-case,script/release-draft_test.rb,188,test_missing_remote_digest_prevents_publication
+ruby-case,script/release-draft_test.rb,194,test_missing_local_file_prevents_upload
+ruby-case,script/release-draft_test.rb,201,test_rechecks_all_remote_assets_after_upload
+ruby-case,script/release-draft_test.rb,210,test_rechecks_the_tag_and_the_selected_draft_after_upload
+ruby-case,script/release-test-gate_test.rb,14,test_named_retries_have_their_own_queue_and_publish_by_tag
+ruby-case,script/release-test-gate_test.rb,23,test_publication_waits_for_success_on_the_resolved_sha
+ruby-case,script/release-test-gate_test.rb,45,test_tag_and_snapshot_build_once_and_propagate_packaging_failure
+ruby-case,script/release-test-gate_test.rb,68,test_pr_snapshot_and_tagged_release_share_the_native_matrix
+ruby-case,script/release-test-gate_test.rb,85,test_verification_and_publication_download_the_same_build_artifact
+ruby-case,script/release-test-gate_test.rb,101,test_release_pr_dispatches_test_at_its_head
+ruby-suite,script/release-draft_test.rb,,release-draft_test.rb
+ruby-suite,script/release-test-gate_test.rb,,release-test-gate_test.rb
+sha256,.github/workflows/release-artifacts.yml,,863ddb14e8de47e868c936603f62f0391715b851e83beb0d8bbfdb075b208b31
+sha256,.github/workflows/release-snapshot.yml,,f9db7c5ca95eaae45fd844618b5552296e7b5c5f464cdf25ba0abba6c403cb17
+sha256,.github/workflows/release.yml,,3690f2f1e52e88f2dc7f785932c6827aa5c7a2a2e0f2a7d6f52d86adf327fbc9
 sha256,.github/workflows/terraform.yml,,81fd081f03c993e626dcc80db29d7cca53515c2ed5bdc19dc390af96f6c16430
-sha256,.github/workflows/test.yml,,70ca8a4b96ff1d254f71c19728d3cd7ad36752a671e0647413c8f220db704d48
+sha256,.github/workflows/test.yml,,0878a9de337356f38b82c242c3e15a33d63a3339bc985ae650c99e6ce1116686
 sha256,cmd/exec/exec.go,,7d5f65ab276086758f2229a41adc4268dbb764cfe3602987db792c89fc74bbaf
 sha256,cmd/exec/exec_test.go,,dafd3a3ce280a313541ce06e66b28a818a39c66136baff16b43279cb4a7f6be4
 sha256,cmd/exec/make_input_file.go,,ecbe9b57a1f83e8e310ad463db539048969da4c4b3958d5646e67662a1ecb1e9
@@ -1113,11 +1139,13 @@ sha256,pkg/port/available.go,,a346213ceb7bd4747dc1161c867b2e0774d098b7288de06eb9
 sha256,pkg/port/available_test.go,,b40b0759c7f279d4f2379e5a3e2393b618cf71402598a974f125be7876d76207
 sha256,plugin_signals_unix_test.go,,a8bbe1aaf10c50448e8b8ac9e9c9136ccb5e3c664d330d7ec50720e64c3fcf80
 sha256,positional_args_test.go,,218fca7b298a5b41c2bd4c2675e7abf3fb20d8dca6af1715e7fa73e5c89aa0ba
+sha256,script/release-draft_test.rb,,1b3071e634a56b4889500b5344abfeadf0457b8afbd402e2f23b30fd4c9fbd9a
+sha256,script/release-test-gate_test.rb,,26ad759cf4a56a243ce85ad81719bdac7d8dbfea3ebbd55253b24237083f7302
 sha256,script/test-inventory.go,,41e10d567880472d474a300f51d615b25b7341166d831af2b39263b55caa3aec
 sha256,script/test-inventory.sh,,aef2ed3f0ccec60f77ee467e334246514fd77b345f45597a2605e2f097d6c142
 sha256,script/test-inventory_test.sh,,6ad21ef0f551322b527151b2fa302969a97d8a347be058e76c0158823990f7b7
-sha256,script/verify-release-artifacts.sh,,69670e35de7e48b11604d3fcb6a64eee5b7877137fd290fc18776743e9bc8ae5
-sha256,script/verify-release-artifacts_test.sh,,99d0918cda6c6835592574b7ca4511ae20b27dae2ec2940968795fe634fcf209
+sha256,script/verify-release-artifacts.sh,,6a3f6cebc3e52cdcacb3f941f0f00f25e85e5f95424122a9886eef3020e14b34
+sha256,script/verify-release-artifacts_test.sh,,253a509042ce04667e6a6c60a6c64f30faa0f78316acc71ca609b537ef5c77b8
 sha256,terraform/ecs.tf,,59ff70bb2ba58c30c9b7a267b296245dbb762151e6dcd807b0c2ac0d8ffca93d
 sha256,terraform/main.tf,,aa98e97e09cd3f714d25a9e7bcac4ba3350580988ee1949dd1210842d5ad84a1
 sha256,terraform/network.tf,,d7604e4651bf517bc401861e96542a700b078ebbc3d66494103e2b6ad171a2ea
@@ -1127,15 +1155,22 @@ sha256,terraform/tests/ecs_exec_channels.tftest.hcl,,bb35fa2e88df5e9fca9fa636f90
 sha256,terraform/tests/rds_access.tftest.hcl,,9a0b24e63ed455648494ea49b702363debee3bc0a3c3eb224792e42e0d969f89
 sha256,terraform/tests/rds_mysql_support.tftest.hcl,,4c062608f60074c39044b5e4b3f78248ed0579c0f133bebb47b48f6af809d478
 sha256,terraform/tests/regional_subnets.tftest.hcl,,770ae44c9fe3ec6b442ac5119582ecb6eaa7a9e31b4dc56af66a92ccb404d3ca
-shell-case,script/verify-release-artifacts_test.sh,121,valid release
-shell-case,script/verify-release-artifacts_test.sh,125,unlisted publishable asset
-shell-case,script/verify-release-artifacts_test.sh,131,snapshot release
-shell-case,script/verify-release-artifacts_test.sh,139,asset missing from manifest
-shell-case,script/verify-release-artifacts_test.sh,147,corrupt checksum
-shell-case,script/verify-release-artifacts_test.sh,156,wrong binary version
-shell-case,script/verify-release-artifacts_test.sh,158,missing asset
-shell-case,script/verify-release-artifacts_test.sh,159,invalid tag
-shell-case,script/verify-release-artifacts_test.sh,165,missing checksum tool
+shell-case,script/verify-release-artifacts_test.sh,135,valid release
+shell-case,script/verify-release-artifacts_test.sh,139,unlisted publishable asset
+shell-case,script/verify-release-artifacts_test.sh,144,unordered GNU binary checksum entries
+shell-case,script/verify-release-artifacts_test.sh,148,asset missing from manifest
+shell-case,script/verify-release-artifacts_test.sh,156,corrupt non-native checksum
+shell-case,script/verify-release-artifacts_test.sh,163,duplicate checksum
+shell-case,script/verify-release-artifacts_test.sh,167,missing platform and checksum
+shell-case,script/verify-release-artifacts_test.sh,171,wrong non-native CPU
+shell-case,script/verify-release-artifacts_test.sh,175,wrong non-native format
+shell-case,script/verify-release-artifacts_test.sh,179,missing non-native executable
+shell-case,script/verify-release-artifacts_test.sh,184,development version
+shell-case,script/verify-release-artifacts_test.sh,190,unsupported asset
+shell-case,script/verify-release-artifacts_test.sh,191,invalid tag
+shell-case,script/verify-release-artifacts_test.sh,197,missing checksum tool
+shell-case,script/verify-release-artifacts_test.sh,201,snapshot release
+shell-case,script/verify-release-artifacts_test.sh,202,snapshot requires opt-in
 shell-suite,script/test-inventory_test.sh,,test-inventory_test.sh
 shell-suite,script/verify-release-artifacts_test.sh,,verify-release-artifacts_test.sh
 terraform-case,terraform/tests/demo_spot.tftest.hcl,8,spot_association_requires_cluster
