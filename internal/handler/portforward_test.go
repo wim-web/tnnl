@@ -29,7 +29,7 @@ func TestPortForwardHandlerPreflightFailureStopsBeforeAWS(t *testing.T) {
 		},
 		newECS: func(aws.Config) ecsAPI { t.Fatal("newECS called"); return nil },
 		newSSM: func(aws.Config) ssmAPI { t.Fatal("newSSM called"); return nil },
-		choose: func(string, []listview.Option) (string, bool, error) {
+		choose: func(context.Context, string, []listview.Option) (string, bool, error) {
 			t.Fatal("chooser called")
 			return "", false, nil
 		},
@@ -217,7 +217,7 @@ func TestPortForwardHandlerViewCancellationDoesNotAllocateOrStart(t *testing.T) 
 	ssmClient := &handlerSSM{events: &events, startOutput: validHandlerStartOutput()}
 	plugin := &handlerPlugin{events: &events}
 	deps := handlerDependencies(t, &events, ecsClient, ssmClient, plugin)
-	deps.choose = func(string, []listview.Option) (string, bool, error) {
+	deps.choose = func(context.Context, string, []listview.Option) (string, bool, error) {
 		appendEvent(&events, "choose-task")
 		return "", true, nil
 	}
