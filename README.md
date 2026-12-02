@@ -29,8 +29,10 @@ export AWS_REGION=ap-northeast-1
 tnnl exec
 ~~~
 
-cluster、実行可能なtask、containerを順に選択します。`q`または`Ctrl+C`で選択を
-中止できます。
+cluster、実行可能なtask、containerを順に選び、`Enter`で確定します。
+`/` で絞り込んだ場合は、最初の `Enter` でフィルターを適用し、次の `Enter` で選択を確定します。
+`Ctrl+C`でいつでも選択を中止できます。一覧の閲覧中は`q`でも中止できます。
+`Esc`を押すと、編集中または適用中のフィルターを解除し、フィルターがない一覧では選択を中止します。
 
 利用できるコマンドとオプションはhelpを参照してください。
 

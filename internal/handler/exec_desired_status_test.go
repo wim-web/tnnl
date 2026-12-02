@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -13,7 +14,7 @@ func TestExecHandlerAutoSelectsRunningReplacement(t *testing.T) {
 	ecsClient.resolveOutput.Tasks[1].DesiredStatus = aws.String("RUNNING")
 
 	deps := handlerDependencies(t, nil, ecsClient, &handlerSSM{}, &handlerPlugin{})
-	deps.choose = func(title string, options []listview.Option) (string, bool, error) {
+	deps.choose = func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 		t.Fatalf("%s offered %d choices, want automatic selection of the running replacement", title, len(options))
 		return "", false, nil
 	}
