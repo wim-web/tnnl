@@ -4,11 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/spf13/cobra"
 	"github.com/wim-web/tnnl/cmd"
+	"github.com/wim-web/tnnl/internal/session_manager"
 )
 
 func main() {
@@ -16,7 +15,7 @@ func main() {
 }
 
 func runCLI(root *cobra.Command) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := session_manager.NotifyContext(context.Background())
 	defer stop()
 
 	if err := root.ExecuteContext(ctx); err != nil {

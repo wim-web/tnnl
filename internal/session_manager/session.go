@@ -18,7 +18,7 @@ const CommandName = "session-manager-plugin"
 
 const sessionResponseEnv = "AWS_SSM_START_SESSION_RESPONSE"
 
-const preflightWaitDelay = 200 * time.Millisecond
+const pluginWaitDelay = 200 * time.Millisecond
 
 type SessionResponse struct {
 	SessionID  string `json:"SessionId"`
@@ -32,6 +32,10 @@ type Invocation struct {
 	Target   string
 	// An empty base endpoint lets the plugin's SDK resolve regional, FIPS and dual-stack endpoints.
 	SSMBaseEndpoint string
+
+	// Shell sessions leave LocalPortNumber nil. An empty port or "0" lets
+	// the port-forwarding plugin choose the listener port.
+	LocalPortNumber *string
 }
 
 func (i Invocation) arguments() ([]string, error) {
@@ -118,7 +122,7 @@ func pluginVersionOutput(ctx context.Context, path string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Env = pluginEnvironment()
 	// A descendant may retain the output pipes after the plugin exits.
-	cmd.WaitDelay = preflightWaitDelay
+	cmd.WaitDelay = pluginWaitDelay
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.Output()
@@ -174,7 +178,7 @@ func pluginEnvironment() []string {
 	})
 }
 
-func (r *Runner) Run(ctx context.Context, invocation Invocation) error {
+func (r *Runner) Run(ctx context.Context, invocation Invocation) (err error) {
 	arguments, err := invocation.arguments()
 	if err != nil {
 		return err
@@ -185,12 +189,28 @@ func (r *Runner) Run(ctx context.Context, invocation Invocation) error {
 		env = append(env, sessionResponseEnv+"="+arguments[0])
 		arguments[0] = sessionResponseEnv
 	}
-	cmd := exec.CommandContext(ctx, r.path, arguments...)
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, r.path, arguments...)
 	cmd.Env = env
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	restore, err := preparePluginProcess(ctx, cmd, os.Stdin)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if restoreErr := restore(); restoreErr != nil {
+			err = errors.Join(err, restoreErr)
+		}
+	}()
+	if invocation.LocalPortNumber != nil {
+		err = runPortForward(cmd, cancel, invocation.Response.SessionID, *invocation.LocalPortNumber, portStartupTimeout)
+	} else {
+		err = cmd.Run()
+	}
+	if err != nil {
 		runErr := fmt.Errorf("run %s: %w", CommandName, err)
 		if contextErr := ctx.Err(); contextErr != nil {
 			return errors.Join(runErr, contextErr)
