@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -96,22 +95,12 @@ func TestNewForceReplacesExistingFile(t *testing.T) {
 	skeleton := input.PortForwardInput{TargetPortNumber: "443", LocalPortNumber: "8443"}
 	var stdout bytes.Buffer
 	command := New("portforward", "portforward-input.json", skeleton)
-	command.SilenceUsage = true
 	command.SetOut(&stdout)
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"--output", path, "--force"})
 
-	err := command.Execute()
-	switch runtime.GOOS {
-	case "darwin", "ios", "linux", "android":
-		if err != nil {
-			t.Fatalf("Execute() error = %v", err)
-		}
-	default:
-		if !errors.Is(err, errors.ErrUnsupported) || stdout.Len() != 0 {
-			t.Fatalf("unsupported replacement: got %v, stdout %q", err, stdout.String())
-		}
-		return
+	if err := command.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v", err)
 	}
 	content, err := os.ReadFile(path)
 	if err != nil {

@@ -49,18 +49,17 @@ func (o *templateOriginal) copyAccess(staged *os.File) error {
 }
 
 func (o *templateOriginal) finishMode(staged *os.File) error {
-	// Both chown and writing data can clear set-ID bits.
+	// Publishing new contents must not grant the staged inode any set-ID bits.
 	fd := int(staged.Fd())
-	if err := unix.Fchmod(fd, uint32(o.stat.Mode&0o7777)); err != nil {
+	if err := unix.Fchmod(fd, uint32(o.stat.Mode&0o777)); err != nil {
 		return err
 	}
 	var got unix.Stat_t
 	if err := unix.Fstat(fd, &got); err != nil {
 		return err
 	}
-	// fchmod can succeed even when the filesystem silently cleared setgid.
-	if got.Mode != o.stat.Mode || got.Uid != o.stat.Uid || got.Gid != o.stat.Gid {
-		return fmt.Errorf("cannot reproduce original ownership or mode: %w", errors.ErrUnsupported)
+	if got.Mode&0o7777 != o.stat.Mode&0o777 || got.Uid != o.stat.Uid || got.Gid != o.stat.Gid {
+		return fmt.Errorf("cannot reproduce original ownership or permissions: %w", errors.ErrUnsupported)
 	}
 	return o.checkAccess(fd, &got)
 }

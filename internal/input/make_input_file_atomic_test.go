@@ -32,12 +32,6 @@ func TestMakeInputFileWriteFailure(t *testing.T) {
 			force bool
 		}{{"existing.json", true}, {"new.json", false}} {
 			err := MakeInputFile(ExecInput{Cmd: "sh"}, filepath.Join(dir, tc.name), tc.force)
-			if tc.force && !supportsTemplateReplacement {
-				if !errors.Is(err, errors.ErrUnsupported) {
-					t.Errorf("forced replacement on this platform = %v, want unsupported", err)
-				}
-				continue
-			}
 			if !errors.Is(err, syscall.EFBIG) && !errors.Is(err, io.ErrShortWrite) {
 				t.Errorf("limited write to %s: got %v, want file size limit or short write", tc.name, err)
 			}
@@ -125,9 +119,6 @@ func TestMakeInputFileConcurrentCreate(t *testing.T) {
 }
 
 func TestMakeInputFileForceReplacesOnlyTheNamedFile(t *testing.T) {
-	if !supportsTemplateReplacement {
-		t.Skip("no atomic replacement of existing templates on this platform")
-	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "template.json")
 	alias := filepath.Join(dir, "original.json")

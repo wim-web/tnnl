@@ -12,12 +12,7 @@ import (
 	"time"
 )
 
-const supportsTemplateReplacement = true
-
 func TestTemplateForceRequiresWriteAccess(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can write a 0444 file")
-	}
 	path := filepath.Join(t.TempDir(), "template.json")
 	writeFixture(t, path, []byte("original"))
 	if err := os.Chmod(path, 0o444); err != nil {
@@ -26,6 +21,21 @@ func TestTemplateForceRequiresWriteAccess(t *testing.T) {
 	before, err := os.Lstat(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Root or a filesystem ACL can allow writing even at mode 0444.
+	probe, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err == nil {
+		probe.Close()
+		if err := MakeInputFile("new", path, true); err != nil {
+			t.Fatalf("kernel allowed writing mode 0444, force returned %v", err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != "\"new\"\n" {
+			t.Fatalf("replacement contents = %q, %v", got, err)
+		}
+		return
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("open mode 0444 for writing: %v", err)
 	}
 	if err := MakeInputFile("new", path, true); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("replace mode 0444: got %v, want permission denied", err)
@@ -79,8 +89,8 @@ func TestTemplateForcePreservesWriteOnlyAccessAndOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	stat := after.Sys().(*syscall.Stat_t)
-	if int(stat.Uid) != uid || int(stat.Gid) != gid || after.Mode() != before.Mode() {
-		t.Errorf("replacement uid/gid/mode = %d/%d/%v, want %d/%d/%v", stat.Uid, stat.Gid, after.Mode(), uid, gid, before.Mode())
+	if int(stat.Uid) != uid || int(stat.Gid) != gid || after.Mode() != before.Mode().Perm() {
+		t.Errorf("replacement uid/gid/mode = %d/%d/%v, want %d/%d/%v", stat.Uid, stat.Gid, after.Mode(), uid, gid, before.Mode().Perm())
 	}
 	if os.SameFile(before, after) {
 		t.Error("force wrote the original inode in place")
