@@ -436,6 +436,10 @@ func TestResolverEligibleTasksReturnsJoinedDescribeFailures(t *testing.T) {
 						Detail: aws.String("task could not be found"),
 					},
 					{
+						Arn:    aws.String("task-unlisted"),
+						Reason: aws.String("MISSING"),
+					},
+					{
 						Arn:    aws.String("task-stopped"),
 						Reason: aws.String("INACTIVE"),
 						Detail: aws.String("task is no longer available"),
@@ -452,8 +456,11 @@ func TestResolverEligibleTasksReturnsJoinedDescribeFailures(t *testing.T) {
 	if len(got) != 0 {
 		t.Errorf("EligibleTasks() returned %d partial tasks, want none on failure", len(got))
 	}
+	if strings.Contains(err.Error(), "task-missing") {
+		t.Errorf("EligibleTasks() reported the vanished candidate: %v", err)
+	}
 	for _, fragment := range []string{
-		"describe ECS task task-missing: MISSING: task could not be found",
+		"describe ECS task task-unlisted: MISSING: <no detail>",
 		"describe ECS task task-stopped: INACTIVE: task is no longer available",
 	} {
 		if !strings.Contains(err.Error(), fragment) {
