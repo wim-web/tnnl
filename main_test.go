@@ -25,6 +25,10 @@ func TestCLIBinaryContracts(t *testing.T) {
 		t.Fatalf("build release-version CLI: %v\n%s", err, output)
 	}
 
+	t.Run("unexpected positional arguments", func(t *testing.T) {
+		testUnexpectedPositionalArgs(t, binary)
+	})
+
 	t.Run("linker version", func(t *testing.T) {
 		for _, tt := range []struct {
 			name string
@@ -39,6 +43,13 @@ func TestCLIBinaryContracts(t *testing.T) {
 					t.Fatalf("version output = %q, want linker version 1.2.3", got)
 				}
 			})
+		}
+	})
+
+	t.Run("update help", func(t *testing.T) {
+		help := runCLIBinary(t, binary, t.TempDir(), "update", "--help")
+		if want := "SHA-256 checksum"; !strings.Contains(help, want) {
+			t.Fatalf("update help = %q, want %q", help, want)
 		}
 	})
 

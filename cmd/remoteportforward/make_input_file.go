@@ -1,12 +1,15 @@
 package remoteportforward
 
 import (
+	"github.com/spf13/cobra"
 	"github.com/wim-web/tnnl/cmd/inputfile"
 	"github.com/wim-web/tnnl/internal/input"
 )
 
-var MakeInputFileCmd = inputfile.New("remoteportforward", "remoteportforward-input.json", input.RemotePortForwardInput{})
+// Deprecated: Use [NewMakeInputFileCommand] for each invocation.
+var MakeInputFileCmd = NewMakeInputFileCommand()
 
-func init() {
-	RemoteportforwardCmd.AddCommand(MakeInputFileCmd)
+// NewMakeInputFileCommand builds the remoteportforward input template command.
+func NewMakeInputFileCommand() *cobra.Command {
+	return inputfile.New("remoteportforward", "remoteportforward-input.json", input.RemotePortForwardInput{})
 }

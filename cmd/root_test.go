@@ -14,7 +14,7 @@ import (
 
 func TestExecuteContextPropagatesCancellation(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	prepareRootCommandTest(t, []string{"wait-for-cancellation"}, &stdout, &stderr)
+	root := newTestRoot([]string{"wait-for-cancellation"}, &stdout, &stderr)
 
 	started := make(chan struct{})
 	waitForCancellation := &cobra.Command{
@@ -26,17 +26,14 @@ func TestExecuteContextPropagatesCancellation(t *testing.T) {
 			return cmd.Context().Err()
 		},
 	}
-	RootCmd.AddCommand(waitForCancellation)
-	t.Cleanup(func() {
-		RootCmd.RemoveCommand(waitForCancellation)
-	})
+	root.AddCommand(waitForCancellation)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
 	result := make(chan error, 1)
 	go func() {
-		result <- ExecuteContext(ctx)
+		result <- root.ExecuteContext(ctx)
 	}()
 
 	select {
@@ -64,7 +61,7 @@ func TestExecuteContextPropagatesCancellation(t *testing.T) {
 
 func TestExecuteContextReturnsChildErrorSilently(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	prepareRootCommandTest(t, []string{"fail"}, &stdout, &stderr)
+	root := newTestRoot([]string{"fail"}, &stdout, &stderr)
 
 	wantErr := errors.New("child failure")
 	failingChild := &cobra.Command{
@@ -73,66 +70,61 @@ func TestExecuteContextReturnsChildErrorSilently(t *testing.T) {
 			return wantErr
 		},
 	}
-	RootCmd.AddCommand(failingChild)
-	t.Cleanup(func() {
-		RootCmd.RemoveCommand(failingChild)
-	})
+	root.AddCommand(failingChild)
 
-	err := ExecuteContext(context.Background())
+	err := root.ExecuteContext(context.Background())
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("ExecuteContext() error = %v, want %v", err, wantErr)
 	}
 	if got := stderr.String(); got != "" {
-		t.Errorf("RootCmd error output = %q, want empty output", got)
+		t.Errorf("root error output = %q, want empty output", got)
 	}
 	if got := stdout.String() + stderr.String(); strings.Contains(got, "Usage:") {
-		t.Errorf("RootCmd output contains usage for an operational error: %q", got)
+		t.Errorf("root output contains usage for an operational error: %q", got)
 	}
 }
 
 func TestRootCommandMetadataAndFlags(t *testing.T) {
-	prepareRootCommandTest(t, []string{}, io.Discard, io.Discard)
+	root := NewRootCommand()
 
-	if strings.TrimSpace(RootCmd.Short) == "" {
-		t.Error("RootCmd.Short is empty")
+	if strings.TrimSpace(root.Short) == "" {
+		t.Error("root.Short is empty")
 	}
-	if strings.TrimSpace(RootCmd.Long) == "" {
-		t.Error("RootCmd.Long is empty")
+	if strings.TrimSpace(root.Long) == "" {
+		t.Error("root.Long is empty")
 	}
 
-	description := RootCmd.Short + "\n" + RootCmd.Long
+	description := root.Short + "\n" + root.Long
 	for _, want := range []string{
 		"AWS Systems Manager Session Manager",
 		"ECS Exec",
 		"port forwarding",
 	} {
 		if !strings.Contains(description, want) {
-			t.Errorf("RootCmd description = %q, want it to contain %q", description, want)
+			t.Errorf("root description = %q, want it to contain %q", description, want)
 		}
 	}
 
-	versionFlag := RootCmd.Flags().Lookup("version")
+	versionFlag := root.Flags().Lookup("version")
 	if versionFlag == nil {
-		t.Fatal("RootCmd --version flag is missing")
+		t.Fatal("root --version flag is missing")
 	}
 	if versionFlag.Shorthand != "v" {
-		t.Errorf("RootCmd --version shorthand = %q, want %q", versionFlag.Shorthand, "v")
+		t.Errorf("root --version shorthand = %q, want %q", versionFlag.Shorthand, "v")
 	}
 
 	for _, name := range []string{"profile", "region", "cluster", "service"} {
-		if flag := RootCmd.Flags().Lookup(name); flag != nil {
-			t.Errorf("RootCmd unexpectedly defines --%s", name)
+		if flag := root.Flags().Lookup(name); flag != nil {
+			t.Errorf("root unexpectedly defines --%s", name)
 		}
-		if flag := RootCmd.PersistentFlags().Lookup(name); flag != nil {
-			t.Errorf("RootCmd unexpectedly defines persistent --%s", name)
+		if flag := root.PersistentFlags().Lookup(name); flag != nil {
+			t.Errorf("root unexpectedly defines persistent --%s", name)
 		}
 	}
 }
 
 func TestRootHelpDocumentsAWSSetup(t *testing.T) {
-	prepareRootCommandTest(t, []string{}, io.Discard, io.Discard)
-
-	assertHelpContains(t, RootCmd,
+	assertHelpContains(t, NewRootCommand(),
 		"AWS SDK default configuration chain",
 		"AWS_PROFILE",
 		"AWS_REGION",
@@ -143,6 +135,10 @@ func TestRootHelpDocumentsAWSSetup(t *testing.T) {
 }
 
 func TestVersionCommandsWriteIdenticalOutput(t *testing.T) {
+	originalVersion := Version
+	Version = "1.2.3"
+	t.Cleanup(func() { Version = originalVersion })
+
 	tests := []struct {
 		name string
 		args []string
@@ -154,10 +150,9 @@ func TestVersionCommandsWriteIdenticalOutput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			prepareRootCommandTest(t, tt.args, &stdout, &stderr)
-			Version = "1.2.3"
+			root := newTestRoot(tt.args, &stdout, &stderr)
 
-			if err := ExecuteContext(context.Background()); err != nil {
+			if err := root.ExecuteContext(context.Background()); err != nil {
 				t.Fatalf("ExecuteContext() error = %v", err)
 			}
 			if got, want := stdout.String(), Version+"\n"; got != want {
@@ -182,10 +177,9 @@ func TestVersionCommandsReturnWriteErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			wantErr := errors.New("write failure")
-			prepareRootCommandTest(t, tt.args, failingWriter{err: wantErr}, io.Discard)
-			Version = "1.2.3"
+			root := newTestRoot(tt.args, failingWriter{err: wantErr}, io.Discard)
 
-			err := ExecuteContext(context.Background())
+			err := root.ExecuteContext(context.Background())
 			if !errors.Is(err, wantErr) {
 				t.Fatalf("ExecuteContext() error = %v, want %v", err, wantErr)
 			}
@@ -196,39 +190,12 @@ func TestVersionCommandsReturnWriteErrors(t *testing.T) {
 	}
 }
 
-func prepareRootCommandTest(t *testing.T, args []string, stdout, stderr io.Writer) {
-	t.Helper()
-
-	originalRoot := RootCmd
-	originalContext := RootCmd.Context()
-	originalVersion := Version
-	originalShortVersion := shortVersion
-	versionFlag := RootCmd.Flags().Lookup("version")
-	versionFlagChanged := false
-	if versionFlag != nil {
-		versionFlagChanged = versionFlag.Changed
-	}
-
-	RootCmd.SetArgs(args)
-	RootCmd.SetOut(stdout)
-	RootCmd.SetErr(stderr)
-	shortVersion = false
-	if versionFlag != nil {
-		versionFlag.Changed = false
-	}
-
-	t.Cleanup(func() {
-		RootCmd = originalRoot
-		RootCmd.SetArgs(nil)
-		RootCmd.SetOut(nil)
-		RootCmd.SetErr(nil)
-		RootCmd.SetContext(originalContext)
-		Version = originalVersion
-		shortVersion = originalShortVersion
-		if versionFlag != nil {
-			versionFlag.Changed = versionFlagChanged
-		}
-	})
+func newTestRoot(args []string, stdout, stderr io.Writer) *cobra.Command {
+	root := NewRootCommand()
+	root.SetArgs(args)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	return root
 }
 
 func assertHelpContains(t *testing.T, command *cobra.Command, values ...string) {
