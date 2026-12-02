@@ -37,15 +37,17 @@ func TestResolveTargetExecutablePath(t *testing.T) {
 		launchSymlink bool
 		pathSymlink   bool
 		pathMissing   bool
+		relativePath  bool
 		wantPath      bool
 	}{
 		{name: "installed binary keeps itself", executableRel: "installed/tnnl"},
 		{name: "launched symlink resolves to installed binary", executableRel: "installed/tnnl", launchSymlink: true},
-		{name: "other executable name uses PATH", executableRel: "installed/main", wantPath: true},
+		{name: "renamed executable keeps itself", executableRel: "installed/main"},
 		{name: "custom go run directory uses PATH", executableRel: "custom-tmp/go-build123/b001/exe/tnnl", wantPath: true},
-		{name: "system temporary directory uses PATH", executableRel: "temporary/tnnl", wantPath: true},
-		{name: "PATH symlink resolves to target", executableRel: "installed/main", pathSymlink: true, wantPath: true},
-		{name: "missing PATH binary falls back to running executable", executableRel: "installed/main", pathMissing: true},
+		{name: "go run resolves relative PATH entry", executableRel: "go-build123/b001/exe/tnnl", relativePath: true, wantPath: true},
+		{name: "system temporary directory keeps itself", executableRel: "temporary/tnnl"},
+		{name: "go run resolves PATH symlink to target", executableRel: "go-build456/b001/exe/main", pathSymlink: true, wantPath: true},
+		{name: "renamed executable needs no PATH binary", executableRel: "installed/main", pathMissing: true},
 		{name: "similar go builder directory keeps itself", executableRel: "go-builder/tnnl"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -97,6 +99,11 @@ func TestResolveTargetExecutablePath(t *testing.T) {
 			defer cancel()
 			command := exec.CommandContext(ctx, launch, "-test.run=^TestResolveTargetExecutablePath$")
 			command.WaitDelay = time.Second
+			if tt.relativePath {
+				command.Dir = base
+				pathDir = filepath.Base(pathDir)
+				t.Setenv("GODEBUG", "execerrdot=0")
+			}
 			command.Env = append(os.Environ(),
 				helperResultEnv+"="+resultPath,
 				"PATH="+pathDir,

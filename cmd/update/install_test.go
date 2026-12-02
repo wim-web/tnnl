@@ -208,7 +208,7 @@ func TestReplaceExecutablePreservesLegacySentinel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := replaceExecutable(currentPath, candidatePath); err != nil {
+	if err := replaceExecutable(t.Context(), currentPath, candidatePath, os.Lstat); err != nil {
 		t.Fatalf("replaceExecutable() error = %v", err)
 	}
 
@@ -242,7 +242,7 @@ func TestReplaceExecutableSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := replaceExecutable(currentPath, candidatePath); err != nil {
+	if err := replaceExecutable(t.Context(), currentPath, candidatePath, os.Lstat); err != nil {
 		t.Fatalf("replaceExecutable() error = %v", err)
 	}
 
@@ -257,7 +257,7 @@ func TestReplaceExecutableSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := info.Mode().Perm(), os.FileMode(0o755); got != want {
+	if got, want := info.Mode().Perm(), os.FileMode(0o600); got != want {
 		t.Fatalf("replacement mode = %o, want %o", got, want)
 	}
 	matches, err := filepath.Glob(filepath.Join(dir, ".tnnl.new-*"))
@@ -305,6 +305,15 @@ func TestReplaceExecutableFailureCleansUpOnlyOwnTemp(t *testing.T) {
 		assertReplacementFailure(t, fixture, "create replacement temp")
 	})
 
+	t.Run("target recheck", func(t *testing.T) {
+		fixture := newReplacementFailureFixture(t)
+		fixture.preservedFiles[fixture.currentPath] = snapshotReplacementFile(t, fixture.currentPath)
+		fixture.installedInfo = func(string) (os.FileInfo, error) {
+			return nil, errors.New("target changed during staging")
+		}
+		assertReplacementFailure(t, fixture, "target changed during staging")
+	})
+
 	t.Run("rename", func(t *testing.T) {
 		fixture := newReplacementFailureFixture(t)
 		if err := os.Remove(fixture.currentPath); err != nil {
@@ -346,6 +355,7 @@ type replacementFailureFixture struct {
 	candidatePath  string
 	otherTempPath  string
 	preservedFiles map[string]replacementFileSnapshot
+	installedInfo  func(string) (os.FileInfo, error)
 }
 
 func newReplacementFailureFixture(t *testing.T) *replacementFailureFixture {
@@ -371,6 +381,7 @@ func newReplacementFailureFixture(t *testing.T) *replacementFailureFixture {
 		currentPath:   currentPath,
 		candidatePath: candidatePath,
 		otherTempPath: otherTempPath,
+		installedInfo: os.Lstat,
 		preservedFiles: map[string]replacementFileSnapshot{
 			sentinelPath:  snapshotReplacementFile(t, sentinelPath),
 			otherTempPath: snapshotReplacementFile(t, otherTempPath),
@@ -393,7 +404,7 @@ func snapshotReplacementFile(t *testing.T, path string) replacementFileSnapshot 
 
 func assertReplacementFailure(t *testing.T, fixture *replacementFailureFixture, wantOperation string) {
 	t.Helper()
-	err := replaceExecutable(fixture.currentPath, fixture.candidatePath)
+	err := replaceExecutable(t.Context(), fixture.currentPath, fixture.candidatePath, fixture.installedInfo)
 	if err == nil {
 		t.Fatalf("replaceExecutable() error = nil, want %q failure", wantOperation)
 	}

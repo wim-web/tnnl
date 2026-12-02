@@ -2,8 +2,10 @@ package update
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
+	gobuildinfo "debug/buildinfo"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -19,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/wim-web/tnnl/cmd"
 	"github.com/wim-web/tnnl/internal/buildinfo"
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -35,7 +39,8 @@ func newUpdateCommand(run updateRunner) *cobra.Command {
 		Long: "Install the latest tnnl release after verifying its SHA-256 checksum and\n" +
 			"candidate version. Verification completes before replacement. The candidate is\n" +
 			"staged beside the current executable for same-directory atomic replacement, so\n" +
-			"write permission to the executable directory is required.",
+			"write permission to the executable directory is required.\n\n" +
+			"Update refuses downgrades. To roll back, install the desired release by tag.",
 		Example: "  tnnl update",
 		Args:    cobra.NoArgs,
 		RunE: func(command *cobra.Command, args []string) error {
@@ -59,6 +64,7 @@ type updater struct {
 	goos           string
 	goarch         string
 	executablePath func() (string, error)
+	limits         updateLimits
 }
 
 func init() {
@@ -72,6 +78,7 @@ func productionUpdater() updater {
 		goos:           runtime.GOOS,
 		goarch:         runtime.GOARCH,
 		executablePath: resolveTargetExecutablePath,
+		limits:         defaultUpdateLimits(),
 	}
 }
 
@@ -84,17 +91,37 @@ func (u updater) run(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("resolve executable: %w", err)
 	}
 
-	latest, err := fetchLatestRelease(ctx, u.client, u.latestURL)
+	// Pin the original inode until the update has committed or aborted.
+	target, err := os.OpenFile(executable, targetIdentityFlags, 0)
 	if err != nil {
-		return err
+		return fmt.Errorf("open installed executable: %w", err)
+	}
+	defer target.Close()
+	original, err := target.Stat()
+	if err != nil {
+		return fmt.Errorf("stat installed executable: %w", err)
+	}
+	if !original.Mode().IsRegular() {
+		return fmt.Errorf("installed executable %q is not a regular file", executable)
 	}
 
 	current, err := currentVersion(ctx, executable)
 	if err != nil {
 		return fmt.Errorf("determine current version: %w", err)
 	}
-	latestVersion := normalizeVersion(latest.TagName)
-	if current == latestVersion {
+
+	latest, err := fetchLatestRelease(ctx, u.client, u.latestURL)
+	if err != nil {
+		return err
+	}
+	order, err := compareUpdateVersions(current, normalizeVersion(latest.TagName))
+	if err != nil {
+		return err
+	}
+	if order > 0 {
+		return fmt.Errorf("refusing to downgrade installed v%s to %s", current, latest.TagName)
+	}
+	if order == 0 {
 		if _, err := fmt.Fprintf(out, "already latest version: %s\n", latest.TagName); err != nil {
 			return fmt.Errorf("write update status: %w", err)
 		}
@@ -118,18 +145,14 @@ func (u updater) run(ctx context.Context, out io.Writer) error {
 	defer os.RemoveAll(tmpDir)
 
 	archivePath := filepath.Join(tmpDir, assetName)
-	if err := downloadFile(ctx, u.client, archiveURL, archivePath); err != nil {
+	if err := downloadFile(ctx, u.client, archiveURL, archivePath, u.limits.archiveBytes); err != nil {
 		return fmt.Errorf("download release archive: %w", err)
 	}
-	manifestPath := filepath.Join(tmpDir, "checksums.txt")
-	if err := downloadFile(ctx, u.client, checksumURL, manifestPath); err != nil {
+	var manifest bytes.Buffer
+	if err := downloadAsset(ctx, u.client, checksumURL, &manifest, u.limits.manifestBytes); err != nil {
 		return fmt.Errorf("download checksum manifest: %w", err)
 	}
-	manifest, err := os.ReadFile(manifestPath)
-	if err != nil {
-		return fmt.Errorf("read checksum manifest: %w", err)
-	}
-	wantChecksum, err := checksumForAsset(manifest, assetName)
+	wantChecksum, err := checksumForAsset(manifest.Bytes(), assetName)
 	if err != nil {
 		return fmt.Errorf("select release archive checksum: %w", err)
 	}
@@ -138,13 +161,13 @@ func (u updater) run(ctx context.Context, out io.Writer) error {
 	}
 
 	candidatePath := filepath.Join(tmpDir, binaryName)
-	if err := extractBinaryFromArchive(archivePath, candidatePath); err != nil {
+	if err := extractBinaryFromArchive(ctx, archivePath, candidatePath, u.limits.candidateBytes); err != nil {
 		return fmt.Errorf("extract candidate executable: %w", err)
 	}
 	if err := verifyCandidateVersion(ctx, candidatePath, latest.TagName); err != nil {
 		return err
 	}
-	if err := replaceExecutable(executable, candidatePath); err != nil {
+	if err := installIfUnchanged(ctx, executable, original, current, candidatePath); err != nil {
 		return err
 	}
 
@@ -158,7 +181,8 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, latestURL stri
 	if client == nil {
 		return release{}, fmt.Errorf("fetch latest release: HTTP client is nil")
 	}
-	if _, err := parsePublicHTTPURL(latestURL, "latest release URL"); err != nil {
+	latestEndpoint, err := parsePublicHTTPURL(latestURL, "latest release URL")
+	if err != nil {
 		return release{}, err
 	}
 
@@ -191,7 +215,7 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, latestURL stri
 		return release{}, fmt.Errorf("failed to fetch latest release redirect: status=%d body=%s", res.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	latest, err := releaseFromLatestLocation(res.Header.Get("Location"))
+	latest, err := releaseFromLatestLocation(latestEndpoint, res.Header.Get("Location"))
 	if err != nil {
 		return release{}, fmt.Errorf("parse latest release redirect: %w", err)
 	}
@@ -199,7 +223,7 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, latestURL stri
 	return latest, nil
 }
 
-func releaseFromLatestLocation(location string) (release, error) {
+func releaseFromLatestLocation(latestEndpoint *url.URL, location string) (release, error) {
 	if location == "" {
 		return release{}, fmt.Errorf("latest release redirect location is empty")
 	}
@@ -209,14 +233,12 @@ func releaseFromLatestLocation(location string) (release, error) {
 		return release{}, err
 	}
 
-	const marker = "/releases/tag/"
-	escapedPath := redirectURL.EscapedPath()
-	idx := strings.Index(escapedPath, marker)
-	if idx < 0 {
-		return release{}, fmt.Errorf("latest release redirect location does not contain release tag: %s", location)
+	tagBase := latestEndpoint.ResolveReference(&url.URL{Path: "tag/"})
+	escapedTagName, ok := strings.CutPrefix(redirectURL.EscapedPath(), tagBase.EscapedPath())
+	if !ok || redirectURL.Scheme != tagBase.Scheme || !strings.EqualFold(redirectURL.Host, tagBase.Host) {
+		return release{}, fmt.Errorf("latest release redirect must be under %s", tagBase)
 	}
 
-	escapedTagName := escapedPath[idx+len(marker):]
 	if escapedTagName == "" {
 		return release{}, fmt.Errorf("latest release tag is empty")
 	}
@@ -227,21 +249,16 @@ func releaseFromLatestLocation(location string) (release, error) {
 	if err != nil {
 		return release{}, fmt.Errorf("unescape latest release tag: %w", err)
 	}
-	if tagName == "" {
-		return release{}, fmt.Errorf("latest release tag is empty")
+	for segment := range strings.SplitSeq(tagName, "/") {
+		if segment == "." || segment == ".." {
+			return release{}, fmt.Errorf("latest release tag contains a dot path segment")
+		}
 	}
 
-	escapedDownloadPath := escapedPath[:idx] + "/releases/download/" + url.PathEscape(tagName)
-	downloadPath, err := url.PathUnescape(escapedDownloadPath)
-	if err != nil {
-		return release{}, fmt.Errorf("unescape release download path: %w", err)
-	}
-	downloadURL := &url.URL{
-		Scheme:  strings.ToLower(redirectURL.Scheme),
-		Host:    redirectURL.Host,
-		Path:    downloadPath,
-		RawPath: escapedDownloadPath,
-	}
+	downloadURL := latestEndpoint.ResolveReference(&url.URL{
+		Path:    "download/" + tagName,
+		RawPath: "download/" + url.PathEscape(tagName),
+	})
 
 	return release{TagName: tagName, DownloadBaseURL: downloadURL.String()}, nil
 }
@@ -271,7 +288,20 @@ func (r release) assetURL(assetName string) (string, error) {
 	return "", fmt.Errorf("release asset not found: %s", assetName)
 }
 
-func downloadFile(ctx context.Context, client *http.Client, assetURL, destPath string) error {
+func downloadFile(ctx context.Context, client *http.Client, assetURL, destPath string, maxBytes int64) error {
+	f, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("create downloaded release asset %q: %w", destPath, err)
+	}
+	downloadErr := downloadAsset(ctx, client, assetURL, f, maxBytes)
+	if err := errors.Join(downloadErr, f.Close()); err != nil {
+		_ = os.Remove(destPath)
+		return err
+	}
+	return nil
+}
+
+func downloadAsset(ctx context.Context, client *http.Client, assetURL string, dest io.Writer, maxBytes int64) error {
 	if client == nil {
 		return fmt.Errorf("download release asset: HTTP client is nil")
 	}
@@ -286,6 +316,8 @@ func downloadFile(ctx context.Context, client *http.Client, assetURL, destPath s
 	if err != nil {
 		return fmt.Errorf("create release asset request: %w", err)
 	}
+	// Count the response bytes before any transparent HTTP decompression.
+	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("User-Agent", fmt.Sprintf("%s/%s", binaryName, buildinfo.Current()))
 
 	res, err := client.Do(req)
@@ -299,27 +331,16 @@ func downloadFile(ctx context.Context, client *http.Client, assetURL, destPath s
 	defer res.Body.Close()
 
 	if res.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(res.Body, 4*1024))
+		body, _ := io.ReadAll(io.LimitReader(res.Body, min(maxBytes, 4*1024)))
 		return fmt.Errorf("failed to download release asset: status=%d body=%s", res.StatusCode, strings.TrimSpace(string(body)))
 	}
-
-	f, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("create downloaded release asset %q: %w", destPath, err)
+	if res.ContentLength > maxBytes {
+		return fmt.Errorf("content length %d exceeds %d-byte limit", res.ContentLength, maxBytes)
 	}
-
-	if _, err := io.Copy(f, res.Body); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("write downloaded release asset %q: %w", destPath, err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close downloaded release asset %q: %w", destPath, err)
-	}
-
-	return nil
+	return copyLimited(dest, contextReader{reqCtx, res.Body}, maxBytes)
 }
 
-func extractBinaryFromArchive(archivePath string, destPath string) error {
+func extractBinaryFromArchive(ctx context.Context, archivePath, destPath string, maxBytes int64) error {
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return err
@@ -332,7 +353,7 @@ func extractBinaryFromArchive(archivePath string, destPath string) error {
 	}
 	defer gzr.Close()
 
-	tr := tar.NewReader(gzr)
+	tr := tar.NewReader(contextReader{ctx, gzr})
 	for {
 		header, err := tr.Next()
 		if err == io.EOF {
@@ -348,13 +369,16 @@ func extractBinaryFromArchive(archivePath string, destPath string) error {
 		if filepath.Base(header.Name) != binaryName {
 			continue
 		}
+		if header.Size > maxBytes {
+			return fmt.Errorf("candidate size %d exceeds %d-byte limit", header.Size, maxBytes)
+		}
 
 		out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
 		if err != nil {
 			return err
 		}
 
-		_, copyErr := io.Copy(out, tr)
+		copyErr := copyLimited(out, tr, maxBytes)
 		closeErr := out.Close()
 		if copyErr != nil {
 			return copyErr
@@ -373,14 +397,54 @@ func normalizeVersion(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
 }
 
+func compareUpdateVersions(current, latest string) (int, error) {
+	release := "v" + latest
+	if !semver.IsValid(release) {
+		return 0, fmt.Errorf("invalid release version %q, expected a semantic version", latest)
+	}
+	if current == "dev" {
+		return -1, nil
+	}
+	installed := "v" + current
+	if !semver.IsValid(installed) {
+		return 0, fmt.Errorf("unrecognized installed version %q, expected a semantic version or dev", current)
+	}
+	return semver.Compare(installed, release), nil
+}
+
 func currentVersion(ctx context.Context, exePath string) (string, error) {
-	if version, err := readBinaryVersion(ctx, exePath); err == nil {
-		return version, nil
-	} else if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return "", err
+	version, err := installedVersion(ctx, exePath)
+	if errors.Is(err, os.ErrNotExist) && ctx.Err() == nil {
+		// With no installation to inspect, report the running binary's version.
+		if _, statErr := os.Lstat(exePath); errors.Is(statErr, os.ErrNotExist) {
+			return normalizeVersion(buildinfo.Current()), nil
+		}
+	}
+	return version, err
+}
+
+func installedVersion(ctx context.Context, exePath string) (string, error) {
+	version, probeErr := readBinaryVersion(ctx, exePath)
+	if probeErr == nil || errors.Is(probeErr, context.Canceled) || errors.Is(probeErr, context.DeadlineExceeded) {
+		return version, probeErr
 	}
 
-	return normalizeVersion(buildinfo.Current()), nil
+	// Releases predating the version command can still be identified by the
+	// main module stamped by go install module@version.
+	const modulePath = "github.com/wim-web/tnnl"
+	info, err := gobuildinfo.ReadFile(exePath)
+	if err != nil {
+		return "", errors.Join(probeErr, fmt.Errorf("read installed Go build info: %w", err))
+	}
+	if info.Path != modulePath || info.Main.Path != modulePath || info.Main.Replace != nil || !semver.IsValid(info.Main.Version) {
+		return "", fmt.Errorf("%w (no installed %s module version)", probeErr, modulePath)
+	}
+	for _, setting := range info.Settings {
+		if setting.Key == "vcs.revision" {
+			return "", fmt.Errorf("%w (installed version was stamped from a local checkout)", probeErr)
+		}
+	}
+	return normalizeVersion(info.Main.Version), nil
 }
 
 func readBinaryVersion(ctx context.Context, exePath string) (string, error) {
@@ -411,56 +475,52 @@ func resolveTargetExecutablePath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	exePath = resolveSymlinkPath(exePath)
-
-	// `go run` 実行時は一時バイナリになるため、PATH 上の tnnl を更新対象にする。
-	if shouldUsePathBinary(exePath) {
-		lookedUpPath, err := exec.LookPath(binaryName)
-		if err == nil {
-			return resolveSymlinkPath(lookedUpPath), nil
-		}
-	}
-
-	return exePath, nil
-}
-
-func resolveSymlinkPath(path string) string {
-	resolvedPath, err := filepath.EvalSymlinks(path)
+	self, err := canonicalExecutablePath(exePath)
 	if err != nil {
-		return path
+		return "", fmt.Errorf("resolve running executable %q: %w", exePath, err)
 	}
-	return resolvedPath
+	if !isGoRunExecutable(self) {
+		return self, nil
+	}
+
+	entry, err := exec.LookPath(binaryName)
+	if err != nil {
+		return "", fmt.Errorf("go run executable %q requires an installed %s on PATH: %w", self, binaryName, err)
+	}
+	target, err := canonicalExecutablePath(entry)
+	if err != nil {
+		return "", fmt.Errorf("go run executable %q: resolve PATH entry %q: %w", self, entry, err)
+	}
+	if isGoRunExecutable(target) {
+		return "", fmt.Errorf("go run executable %q requires an installed %s on PATH, but %q resolves to Go build output %q", self, binaryName, entry, target)
+	}
+	return target, nil
 }
 
-func shouldUsePathBinary(exePath string) bool {
-	if filepath.Base(exePath) != binaryName {
+func canonicalExecutablePath(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return "", err
+		}
+		path = absolute
+	}
+	return filepath.EvalSymlinks(path)
+}
+
+// go run can launch a freshly linked executable from its work directory or
+// reuse one from the build cache. Both roots are configurable.
+var (
+	goRunWorkDir    = regexp.MustCompile(`/go-build[0-9]+/b[0-9]{3,}/exe$`)
+	goRunCacheEntry = regexp.MustCompile(`^[0-9a-f]{64}-d$`)
+)
+
+func isGoRunExecutable(exePath string) bool {
+	dir := filepath.Dir(exePath)
+	if goRunWorkDir.MatchString(filepath.ToSlash(dir)) {
 		return true
 	}
-
-	tempDir := filepath.Clean(os.TempDir()) + string(filepath.Separator)
-	cleanPath := filepath.Clean(exePath)
-	if strings.HasPrefix(cleanPath, tempDir) {
-		return true
-	}
-
-	for _, directory := range strings.Split(filepath.Dir(cleanPath), string(filepath.Separator)) {
-		suffix, ok := strings.CutPrefix(directory, "go-build")
-		if !ok {
-			continue
-		}
-		// Go's temporary work directory is go-build followed by decimal digits.
-		// Keep an exact go-build directory too, but not names like go-builder.
-		buildDirectory := true
-		for _, digit := range suffix {
-			if digit < '0' || digit > '9' {
-				buildDirectory = false
-				break
-			}
-		}
-		if buildDirectory {
-			return true
-		}
-	}
-
-	return false
+	entry := filepath.Base(dir)
+	shard := filepath.Base(filepath.Dir(dir))
+	return goRunCacheEntry.MatchString(entry) && shard == entry[:2]
 }
