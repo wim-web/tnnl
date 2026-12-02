@@ -17,10 +17,9 @@ func TestRemoteSessionTerminatesWhenPluginFails(t *testing.T) {
 	var gotInvocation session_manager.Invocation
 	var terminatedID string
 	terminateCalls := 0
-	session := RemoteSession{
-		ID:         "s-1",
-		Invocation: wantInvocation,
-		terminate: func(ctx context.Context, id string) error {
+	session := newRemoteSession(
+		wantInvocation,
+		func(ctx context.Context, id string) error {
 			terminateCalls++
 			if err := ctx.Err(); err != nil {
 				t.Fatalf("cleanup context already canceled: %v", err)
@@ -28,8 +27,7 @@ func TestRemoteSessionTerminatesWhenPluginFails(t *testing.T) {
 			terminatedID = id
 			return nil
 		},
-		cleanupTimeout: time.Second,
-	}
+	)
 
 	err := session.Run(context.Background(), pluginFunc(func(_ context.Context, invocation session_manager.Invocation) error {
 		gotInvocation = invocation
@@ -99,10 +97,9 @@ func TestRemoteSessionCleanupUsesLiveIndependentContext(t *testing.T) {
 	pluginErr := errors.New("plugin failed")
 	startedAt := time.Now()
 	cleanupCalled := false
-	session := RemoteSession{
-		ID:         "s-1",
-		Invocation: validInvocation(),
-		terminate: func(cleanupCtx context.Context, _ string) error {
+	session := newRemoteSession(
+		validInvocation(),
+		func(cleanupCtx context.Context, _ string) error {
 			cleanupCalled = true
 			if err := cleanupCtx.Err(); err != nil {
 				t.Fatalf("cleanup context error at invocation = %v, want live context", err)
@@ -122,8 +119,8 @@ func TestRemoteSessionCleanupUsesLiveIndependentContext(t *testing.T) {
 			}
 			return nil
 		},
-		cleanupTimeout: cleanupTimeout,
-	}
+	)
+	session.cleanupTimeout = cleanupTimeout
 
 	err := session.Run(parentCtx, pluginFunc(func(context.Context, session_manager.Invocation) error {
 		return pluginErr
@@ -140,13 +137,18 @@ func TestRemoteSessionCleanupUsesLiveIndependentContext(t *testing.T) {
 func TestRemoteSessionDoesNotTerminateWithoutID(t *testing.T) {
 	pluginErr := errors.New("plugin failed")
 	terminateCalls := 0
-	session := validRemoteSession(func(context.Context, string) error {
-		terminateCalls++
-		return nil
-	})
-	session.ID = ""
+	session := RemoteSession{
+		Invocation: validInvocation(),
+		terminate: func(context.Context, string) error {
+			terminateCalls++
+			return nil
+		},
+	}
 
-	err := session.Run(context.Background(), pluginFunc(func(context.Context, session_manager.Invocation) error {
+	err := session.Run(context.Background(), pluginFunc(func(_ context.Context, invocation session_manager.Invocation) error {
+		if got := invocation.Response.SessionID; got != session.Invocation.Response.SessionID {
+			t.Fatalf("plugin session ID = %q, want %q", got, session.Invocation.Response.SessionID)
+		}
 		return pluginErr
 	}))
 
@@ -161,10 +163,9 @@ func TestRemoteSessionDoesNotTerminateWithoutID(t *testing.T) {
 func TestRemoteSessionCleanupTimeoutIsDiscoverable(t *testing.T) {
 	pluginErr := errors.New("plugin failed")
 	watchdogErr := errors.New("cleanup context did not expire before the independent watchdog")
-	session := RemoteSession{
-		ID:         "s-1",
-		Invocation: validInvocation(),
-		terminate: func(ctx context.Context, _ string) error {
+	session := newRemoteSession(
+		validInvocation(),
+		func(ctx context.Context, _ string) error {
 			watchdog := time.NewTimer(time.Second)
 			defer watchdog.Stop()
 			select {
@@ -177,8 +178,8 @@ func TestRemoteSessionCleanupTimeoutIsDiscoverable(t *testing.T) {
 				return watchdogErr
 			}
 		},
-		cleanupTimeout: 20 * time.Millisecond,
-	}
+	)
+	session.cleanupTimeout = 20 * time.Millisecond
 
 	err := session.Run(context.Background(), pluginFunc(func(context.Context, session_manager.Invocation) error {
 		return pluginErr
@@ -245,12 +246,7 @@ func (f pluginFunc) Run(ctx context.Context, invocation session_manager.Invocati
 }
 
 func validRemoteSession(terminate terminateFunc) RemoteSession {
-	return RemoteSession{
-		ID:             "s-1",
-		Invocation:     validInvocation(),
-		terminate:      terminate,
-		cleanupTimeout: time.Second,
-	}
+	return newRemoteSession(validInvocation(), terminate)
 }
 
 func validInvocation() session_manager.Invocation {
