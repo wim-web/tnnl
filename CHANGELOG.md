@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.41](https://github.com/wim-web/tnnl/compare/v0.6.40...v0.6.41) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#228](https://github.com/wim-web/tnnl/issues/228)) ([db3f4f4](https://github.com/wim-web/tnnl/commit/db3f4f4712b14b80122ae7a3a7fc58e4c742d6aa))
+
 ## [0.6.40](https://github.com/wim-web/tnnl/compare/v0.6.39...v0.6.40) (2026-11-27)
 
 
