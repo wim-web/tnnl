@@ -29,19 +29,40 @@ jobs:
         with:
           aqua_version: v2.66.1
           enable_aqua_install: true
-          aqua_opts: ""
+          packages: go
 
       - name: Download Go modules
         run: go mod download
 
+      - name: Build with the minimum Go version
+        run: |
+          minimum_go=$(go list -m -f '{{.GoVersion}}')
+          if ! grep -Fq "Go $minimum_go 以降" README.md; then
+            echo "Update the source installation requirement in README.md to Go $minimum_go." >&2
+            exit 1
+          fi
+          if [[ $minimum_go =~ ^[0-9]+\.[0-9]+$ ]]; then
+            minimum_go+=.0
+          fi
+          GOROOT=$(env -u GOROOT GOTOOLCHAIN="go$minimum_go" go env GOROOT)
+          export GOROOT GOTOOLCHAIN=local
+          "$GOROOT/bin/go" build -trimpath -o "$RUNNER_TEMP/tnnl-min" .
+
       - name: Check formatting
-        run: test -z "$(gofmt -l .)"
+        run: |
+          unformatted=$(gofmt -l .) || exit "$?"
+          if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
 
       - name: Vet
         run: go vet ./...
 
       - name: Test with race detector
-        run: go test -race -count=1 ./...
+        run: |
+          bash script/test-inventory.sh --check
+          bash script/test-inventory_test.sh
 
       - name: Build development binary
         run: |
@@ -65,7 +86,7 @@ jobs:
         with:
           aqua_version: v2.66.1
           enable_aqua_install: true
-          aqua_opts: ""
+          packages: actionlint goreleaser
 
       - name: Validate workflows
         run: actionlint
