@@ -33,7 +33,7 @@ func TestReadInputFileStrict(t *testing.T) {
 			writeFixture(t, path, []byte(tt.content))
 
 			var got ExecInput
-			err := ReadInputFile(&got, path)
+			err := ReadInputFile(t.Context(), &got, path)
 			if err == nil {
 				t.Fatalf("ReadInputFile() error = nil, want an error containing %q", tt.wantErr)
 			}
@@ -78,7 +78,7 @@ func TestMakeInputFileRefusesExistingFileUnlessForced(t *testing.T) {
 	}
 
 	var decoded ExecInput
-	if err := ReadInputFile(&decoded, path); err != nil {
+	if err := ReadInputFile(t.Context(), &decoded, path); err != nil {
 		t.Fatalf("ReadInputFile() after forced write error = %v", err)
 	}
 	if decoded.Cmd != "bash" {
@@ -115,7 +115,7 @@ func TestInputFileUnicodeRoundTrip(t *testing.T) {
 	}
 
 	var got document
-	if err := ReadInputFile(&got, path); err != nil {
+	if err := ReadInputFile(t.Context(), &got, path); err != nil {
 		t.Fatalf("ReadInputFile() error = %v", err)
 	}
 	if got != want {
