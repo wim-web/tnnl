@@ -1,13 +1,13 @@
-# セキュリティグループの作成 (MySQL用ポートを開放)
+# デモ ECS タスクからの MySQL 接続を許可
 resource "aws_security_group" "rds_sg" {
   vpc_id = aws_vpc.example.id
   name   = "rds-sg-example"
 
   ingress {
-    from_port   = 3306
-    to_port     = 3306
-    protocol    = "tcp"
-    cidr_blocks = [aws_vpc.example.cidr_block] # 必要に応じて変更（例: 特定のIPアドレス）
+    from_port       = 3306
+    to_port         = 3306
+    protocol        = "tcp"
+    security_groups = [aws_security_group.example.id]
   }
 
   egress {
@@ -22,20 +22,25 @@ resource "aws_security_group" "rds_sg" {
 resource "aws_db_instance" "mysql" {
   allocated_storage    = 20 # ストレージサイズ (GiB)
   engine               = "mysql"
-  engine_version       = "8.0" # 必要に応じてバージョンを指定
+  engine_version       = "8.4"
+  parameter_group_name = "default.mysql8.4"
   instance_class       = "db.t4g.micro"
   identifier           = "example"
-  username             = "admin"
-  password             = "your_password_here"
-  parameter_group_name = "default.mysql8.0" # MySQL 8.0 用のパラメータグループ
   skip_final_snapshot  = true
+
+  username                    = "admin"
+  manage_master_user_password = true
+
+  # 既存 DB の更新手順は rds-mysql-upgrade.md を参照。
+  engine_lifecycle_support    = "open-source-rds-extended-support-disabled"
+  allow_major_version_upgrade = false
 
   # ネットワーク設定
   vpc_security_group_ids = [aws_security_group.rds_sg.id]
   db_subnet_group_name   = aws_db_subnet_group.default.name
 
-  # 自動バックアップの設定
-  backup_retention_period = 0 # 日数を指定
+  # デモでは自動バックアップを無効にする。
+  backup_retention_period = 0
 
   # マルチAZ配置をオフ (テスト環境や低コストにするため)
   multi_az = false
@@ -60,4 +65,12 @@ resource "aws_db_subnet_group" "default" {
 
 output "rds_endpoint" {
   value = aws_db_instance.mysql.endpoint
+}
+
+output "rds_address" {
+  value = aws_db_instance.mysql.address
+}
+
+output "rds_port" {
+  value = aws_db_instance.mysql.port
 }
