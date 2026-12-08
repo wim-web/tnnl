@@ -31,6 +31,7 @@ func TestUpdateHelpDocumentsVerificationAndReplacement(t *testing.T) {
 		"candidate version",
 		"same-directory atomic replacement",
 		"write permission",
+		"macOS and Linux",
 	)
 }
 

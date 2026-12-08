@@ -14,6 +14,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func checkUpdateSupported() error {
+	return nil
+}
+
 func lockUpdateTarget(ctx context.Context, target string) (*os.File, error) {
 	// Keep the sidecar across renames and unlocks so waiters share one inode.
 	// Linux NFS needs write access to acquire an exclusive flock.

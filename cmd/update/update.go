@@ -39,7 +39,8 @@ func newUpdateCommand(run updateRunner) *cobra.Command {
 		Long: "Install the latest tnnl release after verifying its SHA-256 checksum and\n" +
 			"candidate version. Verification completes before replacement. The candidate is\n" +
 			"staged beside the current executable for same-directory atomic replacement, so\n" +
-			"write permission to the executable directory is required.\n\n" +
+			"write permission to the executable directory is required. Self-update is\n" +
+			"supported on macOS and Linux only.\n\n" +
 			"Update refuses downgrades. To roll back, install the desired release by tag.",
 		Example: "  tnnl update",
 		Args:    cobra.NoArgs,
@@ -83,6 +84,9 @@ func productionUpdater() updater {
 }
 
 func (u updater) run(ctx context.Context, out io.Writer) error {
+	if err := checkUpdateSupported(); err != nil {
+		return err
+	}
 	if u.executablePath == nil {
 		return fmt.Errorf("resolve executable: resolver is nil")
 	}

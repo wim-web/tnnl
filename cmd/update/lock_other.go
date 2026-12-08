@@ -4,13 +4,22 @@ package update
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"os"
+	"runtime"
 )
 
 const targetIdentityFlags = os.O_RDONLY
 
-var errUnsupported = errors.New("self-update is supported on Darwin and Linux")
+var errUnsupported = fmt.Errorf(
+	"tnnl update is not supported on %s: self-update is available on macOS and Linux only. "+
+		"Download the latest release from %s and replace the executable manually",
+	runtime.GOOS, latestReleaseURL,
+)
+
+func checkUpdateSupported() error {
+	return errUnsupported
+}
 
 func lockUpdateTarget(context.Context, string) (*os.File, error) {
 	return nil, errUnsupported
