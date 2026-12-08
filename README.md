@@ -3,6 +3,8 @@
 `tnnl`は、Amazon ECSの実行中タスクとコンテナを対話的に選び、ECS Execや
 ポートフォワードを開始するCLIです。
 
+ECS 環境の準備から試す場合は、[Terraform デモの作成、RDS への接続、後片付けの手順](docs/terraform-demo.md)を参照してください。
+
 ## Quickstart
 
 次のものを用意してください。
@@ -36,6 +38,18 @@ tnnl exec --help
 ビルド済みバイナリは[GitHub Releases](https://github.com/wim-web/tnnl/releases)からも
 ダウンロードできます。対応対象はDarwin/Linuxのamd64/arm64です。
 
+## SSMエンドポイント
+
+ECS Execとポートフォワードでは、SSMクライアントが選んだカスタムURLをプラグインに渡します。
+URLは `AWS_ENDPOINT_URL_SSM`、`AWS_ENDPOINT_URL`、またはAWSプロファイルの
+`endpoint_url`（SSM用の `services` 設定を含む）で指定できます。
+
+`AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true` でカスタムURLを無効にした場合や、
+URLの指定がない場合、Session Manager Plugin 1.2.889.0はリージョンと
+FIPS・デュアルスタックの設定から接続先を決めます。
+SSMのSDKは、カスタムURLとFIPSまたはデュアルスタックを併用するとエラーを返します。
+[プラグインが再接続時に使うSSM設定](https://github.com/aws/session-manager-plugin/blob/1.2.889.0/src/sessionmanagerplugin/session/sessionhandler.go#L136-L149)
+
 ## Update
 
 最新releaseへ更新するには、次を実行します。
@@ -44,5 +58,16 @@ tnnl exec --help
 tnnl update
 ~~~
 
-実行ファイルの配置先ディレクトリへの書き込み権限と、GitHub Releasesへの
-ネットワークアクセスが必要です。
+実行ファイルの読み取り権限、配置先ディレクトリへの書き込み権限、
+GitHub Releasesへのネットワークアクセスが必要です。
+`tnnl update` は macOS と Linux のみ対応しています。それ以外のOSでは、
+Releasesからアーカイブを取得し、チェックサムを確認して手動で置き換えてください。
+
+`tnnl update` はインストール済みの版より古いリリースへの更新を拒否します。
+Goの擬似バージョンもセマンティックバージョンとして比較します。`dev` ビルドからはリリース版に更新できます。
+置換の直前に更新対象のファイルと版を確認し、どちらかが変わっていれば更新を中止します。
+その場合は `tnnl version` で現在の版を確認し、必要に応じて更新を再実行してください。
+
+以前の版に戻すには、使用したいタグを明示してインストールしてください。
+たとえば、Goでインストールした場合は `go install github.com/wim-web/tnnl@v0.6.39` のようにタグを指定します。
+配布バイナリを使っている場合は、そのタグのアーカイブを選び、同じリリースの `checksums.txt` で検証してから置き換えてください。

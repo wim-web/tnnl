@@ -1,17 +1,22 @@
 package session_manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const CommandName = "session-manager-plugin"
+
+const sessionResponseEnv = "AWS_SSM_START_SESSION_RESPONSE"
 
 const pluginWaitDelay = 200 * time.Millisecond
 
@@ -25,13 +30,15 @@ type Invocation struct {
 	Response SessionResponse
 	Region   string
 	Target   string
+	// An empty base endpoint lets the plugin's SDK resolve regional, FIPS and dual-stack endpoints.
+	SSMBaseEndpoint string
 
 	// Shell sessions leave LocalPortNumber nil. An empty port or "0" lets
 	// the port-forwarding plugin choose the listener port.
 	LocalPortNumber *string
 }
 
-func (i Invocation) arguments(profile, endpoint string) ([]string, error) {
+func (i Invocation) arguments() ([]string, error) {
 	if strings.TrimSpace(i.Response.SessionID) == "" ||
 		strings.TrimSpace(i.Response.StreamURL) == "" ||
 		strings.TrimSpace(i.Response.TokenValue) == "" {
@@ -59,9 +66,9 @@ func (i Invocation) arguments(profile, endpoint string) ([]string, error) {
 		string(response),
 		i.Region,
 		"StartSession",
-		profile,
+		"", // Let the plugin inherit the same credential chain as the parent.
 		string(request),
-		endpoint,
+		i.SSMBaseEndpoint,
 	}, nil
 }
 
@@ -70,34 +77,64 @@ type Plugin interface {
 }
 
 type Runner struct {
-	path     string
-	profile  string
-	endpoint string
+	path    string
+	version pluginVersion
 }
 
-type command interface {
-	CombinedOutput() ([]byte, error)
+type pluginVersion [4]uint64
+
+// The AWS CLI treats missing components as zero and unrecognized versions as legacy.
+func parsePluginVersion(output string) (version pluginVersion) {
+	parts := strings.SplitN(strings.Join(strings.Fields(output), ""), ".", len(version)+1)
+	if len(parts) > len(version) {
+		return pluginVersion{}
+	}
+	for i, part := range parts {
+		if part == "" || strings.Trim(part, "0123456789") != "" {
+			return pluginVersion{}
+		}
+		// A decimal component that overflows uint64 saturates above the cutoff.
+		version[i], _ = strconv.ParseUint(part, 10, 64)
+	}
+	return version
 }
 
-type processFactory func(context.Context, string, ...string) command
+func (v pluginVersion) supportsResponseEnv() bool {
+	lastWithoutEnv := pluginVersion{1, 2, 497, 0}
+	return slices.Compare(v[:], lastWithoutEnv[:]) > 0
+}
 
 type dependencies struct {
 	lookPath       func(string) (string, error)
-	commandContext processFactory
+	versionOutput  func(context.Context, string) ([]byte, error)
 	preflightLimit time.Duration
 }
 
 func Preflight(ctx context.Context) (Plugin, error) {
 	return preflight(ctx, dependencies{
-		lookPath: exec.LookPath,
-		commandContext: func(ctx context.Context, name string, args ...string) command {
-			cmd := exec.CommandContext(ctx, name, args...)
-			// A descendant may retain the output pipes after the plugin exits.
-			cmd.WaitDelay = pluginWaitDelay
-			return cmd
-		},
+		lookPath:       exec.LookPath,
+		versionOutput:  pluginVersionOutput,
 		preflightLimit: 3 * time.Second,
 	})
+}
+
+func pluginVersionOutput(ctx context.Context, path string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd.Env = pluginEnvironment()
+	// A descendant may retain the output pipes after the plugin exits.
+	cmd.WaitDelay = pluginWaitDelay
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.Output()
+	// Preflight also accepts plugins that print their version only on stderr.
+	if len(bytes.TrimSpace(stdout)) == 0 {
+		return stderr.Bytes(), err
+	}
+	if err != nil && stderr.Len() > 0 {
+		stdout = append(stdout, '\n')
+		stdout = append(stdout, stderr.Bytes()...)
+	}
+	return stdout, err
 }
 
 func preflight(ctx context.Context, deps dependencies) (*Runner, error) {
@@ -114,7 +151,7 @@ func preflight(ctx context.Context, deps dependencies) (*Runner, error) {
 	checkCtx, cancel := context.WithTimeout(ctx, deps.preflightLimit)
 	defer cancel()
 
-	output, err := deps.commandContext(checkCtx, path, "--version").CombinedOutput()
+	output, err := deps.versionOutput(checkCtx, path)
 	if err != nil {
 		processErr := fmt.Errorf(
 			"%s --version failed: %s: %w",
@@ -127,35 +164,35 @@ func preflight(ctx context.Context, deps dependencies) (*Runner, error) {
 		}
 		return nil, processErr
 	}
-	if strings.TrimSpace(string(output)) == "" {
+	version := strings.TrimSpace(string(output))
+	if version == "" {
 		return nil, fmt.Errorf("%s --version returned empty output", CommandName)
 	}
 
-	return &Runner{
-		path:     path,
-		profile:  firstEnvironment("AWS_PROFILE", "AWS_DEFAULT_PROFILE"),
-		endpoint: firstEnvironment("AWS_ENDPOINT_URL_SSM", "AWS_ENDPOINT_URL"),
-	}, nil
+	return &Runner{path: path, version: parsePluginVersion(version)}, nil
 }
 
-func firstEnvironment(names ...string) string {
-	for _, name := range names {
-		if value := os.Getenv(name); value != "" {
-			return value
-		}
-	}
-	return ""
+func pluginEnvironment() []string {
+	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, sessionResponseEnv+"=")
+	})
 }
 
 func (r *Runner) Run(ctx context.Context, invocation Invocation) (err error) {
-	arguments, err := invocation.arguments(r.profile, r.endpoint)
+	arguments, err := invocation.arguments()
 	if err != nil {
 		return err
 	}
 
+	env := pluginEnvironment()
+	if r.version.supportsResponseEnv() {
+		env = append(env, sessionResponseEnv+"="+arguments[0])
+		arguments[0] = sessionResponseEnv
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, r.path, arguments...)
+	cmd.Env = env
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

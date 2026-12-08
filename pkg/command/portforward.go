@@ -54,6 +54,9 @@ func StartPortForwardSession(
 		Target:       aws.String(portTarget.SSMTarget),
 		DocumentName: aws.String(string(doc)),
 		Parameters:   params,
+	}, func(o *ssm.Options) {
+		o.APIOptions = append(o.APIOptions, classifySessionCreationError)
+		o.Retryer = sessionCreationRetryer{o.Retryer}
 	})
 	if err != nil {
 		return RemoteSession{}, fmt.Errorf("StartSession for target %q: %w", portTarget.SSMTarget, err)
@@ -89,21 +92,16 @@ func StartPortForwardSession(
 		}
 		localPort = &requested
 	}
-	return RemoteSession{
-		ID: sessionID,
-		Invocation: session_manager.Invocation{
-			Response: session_manager.SessionResponse{
-				SessionID:  sessionID,
-				StreamURL:  streamURL,
-				TokenValue: tokenValue,
-			},
-			Region:          region,
-			Target:          portTarget.SSMTarget,
-			LocalPortNumber: localPort,
+	return newRemoteSession(session_manager.Invocation{
+		Response: session_manager.SessionResponse{
+			SessionID:  sessionID,
+			StreamURL:  streamURL,
+			TokenValue: tokenValue,
 		},
-		terminate:      terminate,
-		cleanupTimeout: remoteSessionCleanupTimeout,
-	}, nil
+		Region:          region,
+		Target:          portTarget.SSMTarget,
+		LocalPortNumber: localPort,
+	}, terminate), nil
 }
 
 func invalidSessionResponse(operation, detail string) error {

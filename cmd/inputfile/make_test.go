@@ -110,7 +110,7 @@ func TestNewForceReplacesExistingFile(t *testing.T) {
 		t.Fatalf("replaced file = %q (%d bytes), want %q (%d bytes)", content, len(content), wantContent, len(wantContent))
 	}
 	var got input.PortForwardInput
-	if err := input.ReadInputFile(&got, path); err != nil {
+	if err := input.ReadInputFile(t.Context(), &got, path); err != nil {
 		t.Fatalf("decode replaced file: %v; content = %q", err, content)
 	}
 	if got != skeleton {

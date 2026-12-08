@@ -54,6 +54,11 @@ func runHelperProcess(mode string) {
 	}
 
 	switch mode {
+	case helperModeResponseTransport:
+		if err := checkResponseTransport(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	case helperModeSlowVersion:
 		time.Sleep(1500 * time.Millisecond)
 		fallthrough
@@ -134,18 +139,19 @@ func TestInvocationArgumentsMatchAWSCLIContract(t *testing.T) {
 			StreamURL:  "wss://example",
 			TokenValue: "token",
 		},
-		Region: "ap-northeast-1",
-		Target: "ecs:cluster_task_runtime",
+		Region:          "ap-northeast-1",
+		Target:          "ecs:cluster_task_runtime",
+		SSMBaseEndpoint: "https://ssm.example",
 	}
 
-	got, err := invocation.arguments("team-profile", "https://ssm.example")
+	got, err := invocation.arguments()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 6 {
 		t.Fatalf("len(arguments) = %d, want 6: %#v", len(got), got)
 	}
-	if got[1] != invocation.Region || got[2] != "StartSession" || got[3] != "team-profile" || got[5] != "https://ssm.example" {
+	if got[1] != invocation.Region || got[2] != "StartSession" || got[3] != "" || got[5] != "https://ssm.example" {
 		t.Fatalf("arguments = %#v", got)
 	}
 
@@ -173,7 +179,7 @@ func TestInvocationArgumentsMatchAWSCLIContract(t *testing.T) {
 }
 
 func TestInvocationArgumentsAllowEmptyProfileAndEndpoint(t *testing.T) {
-	got, err := validInvocation().arguments("", "")
+	got, err := validInvocation().arguments()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +211,7 @@ func TestInvocationArgumentsRejectBlankRequiredFields(t *testing.T) {
 			invocation := validInvocation()
 			tt.mutate(&invocation, tt.value)
 
-			arguments, err := invocation.arguments("profile", "endpoint")
+			arguments, err := invocation.arguments()
 			if err == nil {
 				t.Fatalf("arguments() = %#v, want error", arguments)
 			}
@@ -225,7 +231,10 @@ func TestPreflightReportsMissingPlugin(t *testing.T) {
 			}
 			return "", notFound
 		},
-		commandContext: unusedProcessFactory(t),
+		versionOutput: func(context.Context, string) ([]byte, error) {
+			t.Fatal("version probe called unexpectedly")
+			return nil, nil
+		},
 		preflightLimit: time.Second,
 	}
 
@@ -242,10 +251,8 @@ func TestPreflightReportsVersionFailureWithOutput(t *testing.T) {
 	versionErr := errors.New("exit status 1")
 	deps := dependencies{
 		lookPath: func(string) (string, error) { return "/plugin", nil },
-		commandContext: func(context.Context, string, ...string) command {
-			return commandFunc(func() ([]byte, error) {
-				return []byte("unsupported version\n"), versionErr
-			})
+		versionOutput: func(context.Context, string) ([]byte, error) {
+			return []byte("unsupported version\n"), versionErr
 		},
 		preflightLimit: time.Second,
 	}
@@ -262,8 +269,8 @@ func TestPreflightReportsVersionFailureWithOutput(t *testing.T) {
 func TestPreflightRejectsEmptyVersionOutput(t *testing.T) {
 	deps := dependencies{
 		lookPath: func(string) (string, error) { return "/plugin", nil },
-		commandContext: func(context.Context, string, ...string) command {
-			return commandFunc(func() ([]byte, error) { return []byte(" \n\t"), nil })
+		versionOutput: func(context.Context, string) ([]byte, error) {
+			return []byte(" \n\t"), nil
 		},
 		preflightLimit: time.Second,
 	}
@@ -300,24 +307,18 @@ func TestPreflightSuccessUsesExactVersionCommandAndEnvironment(t *testing.T) {
 		defaultProfile string
 		ssmEndpoint    string
 		globalEndpoint string
-		wantProfile    string
-		wantEndpoint   string
 	}{
 		{
-			name:           "service-specific values win",
+			name:           "primary and fallback values are inherited",
 			profile:        "primary-profile",
 			defaultProfile: "fallback-profile",
 			ssmEndpoint:    "https://ssm.example",
 			globalEndpoint: "https://global.example",
-			wantProfile:    "primary-profile",
-			wantEndpoint:   "https://ssm.example",
 		},
 		{
-			name:           "fallback values are used",
+			name:           "fallback values are inherited",
 			defaultProfile: "fallback-profile",
 			globalEndpoint: "https://global.example",
-			wantProfile:    "fallback-profile",
-			wantEndpoint:   "https://global.example",
 		},
 		{name: "unset values stay empty"},
 	}
@@ -338,8 +339,8 @@ func TestPreflightSuccessUsesExactVersionCommandAndEnvironment(t *testing.T) {
 			if !ok {
 				t.Fatalf("Preflight() plugin = %T, want *Runner", plugin)
 			}
-			if runner.path != fixture.path || runner.profile != tt.wantProfile || runner.endpoint != tt.wantEndpoint {
-				t.Fatalf("runner = %#v, want path=%q profile=%q endpoint=%q", runner, fixture.path, tt.wantProfile, tt.wantEndpoint)
+			if runner.path != fixture.path {
+				t.Fatalf("runner.path = %q, want %q", runner.path, fixture.path)
 			}
 			encoded, err := os.ReadFile(fixture.arguments)
 			if err != nil {
@@ -400,7 +401,8 @@ func TestRunnerRunPassesSixArgumentsAndAssignsStreams(t *testing.T) {
 	})
 
 	invocation := validInvocation()
-	runner := &Runner{path: executable, profile: "team-profile", endpoint: "https://ssm.example"}
+	invocation.SSMBaseEndpoint = "https://ssm.example"
+	runner := &Runner{path: executable}
 	if err := runner.Run(context.Background(), invocation); err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +415,7 @@ func TestRunnerRunPassesSixArgumentsAndAssignsStreams(t *testing.T) {
 	if err := json.Unmarshal(argumentJSON, &gotArguments); err != nil {
 		t.Fatal(err)
 	}
-	wantArguments, err := invocation.arguments(runner.profile, runner.endpoint)
+	wantArguments, err := invocation.arguments()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,10 +657,14 @@ func runPreflightPipeParent() {
 func assertPreflightStopsAfterContext(t *testing.T, ctx context.Context, endContext, cancel func(), want error, resultLimit time.Duration) {
 	t.Helper()
 	fixture := installPreflightHelper(t, helperModePipeParent)
-	result := make(chan error, 1)
+	type preflightResult struct {
+		err      error
+		returned time.Time
+	}
+	result := make(chan preflightResult, 1)
 	go func() {
 		_, err := Preflight(ctx)
-		result <- err
+		result <- preflightResult{err, time.Now()}
 	}()
 	received := false
 	defer func() {
@@ -684,8 +690,12 @@ func assertPreflightStopsAfterContext(t *testing.T, ctx context.Context, endCont
 	// caller context ends; the holder stays alive until this test releases it.
 	endContext()
 	select {
-	case err := <-result:
+	case got := <-result:
 		received = true
+		if deadline, ok := ctx.Deadline(); ok && got.returned.Before(deadline) {
+			t.Fatal("Preflight returned while the caller deadline was still pending")
+		}
+		err := got.err
 		if !errors.Is(err, want) {
 			t.Fatalf("Preflight() error = %v, want %v", err, want)
 		}
@@ -698,20 +708,6 @@ func assertPreflightStopsAfterContext(t *testing.T, ctx context.Context, endCont
 		}
 	case <-time.After(resultLimit):
 		t.Fatalf("Preflight waited for inherited output pipes beyond %s result limit", resultLimit)
-	}
-}
-
-type commandFunc func() ([]byte, error)
-
-func (f commandFunc) CombinedOutput() ([]byte, error) {
-	return f()
-}
-
-func unusedProcessFactory(t *testing.T) processFactory {
-	t.Helper()
-	return func(context.Context, string, ...string) command {
-		t.Fatal("commandContext called unexpectedly")
-		return nil
 	}
 }
 
