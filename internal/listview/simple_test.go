@@ -23,7 +23,7 @@ func TestItemFilterValueUsesLabel(t *testing.T) {
 func TestRenderOptionsReturnsNoItemsError(t *testing.T) {
 	const title = "Select a service"
 
-	_, _, err := RenderOptions(title, nil)
+	_, _, err := RenderOptions(t.Context(), title, nil)
 	if err == nil {
 		t.Fatal("RenderOptions() error = nil, want *NoItemsError")
 	}

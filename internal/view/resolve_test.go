@@ -58,14 +58,14 @@ func TestResolveTargetSelectsExactReadyTaskARN(t *testing.T) {
 	second := viewReadyTask(viewSecondARN, "service:payments", viewReadyContainer("app", "runtime-second"))
 	resolver := &fakeTargetResolver{tasks: []types.Task{first, second}}
 	chooseCalls := 0
-	choose := func(title string, options []listview.Option) (string, bool, error) {
+	choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 		chooseCalls++
 		if !strings.Contains(strings.ToLower(title), "task") {
 			t.Fatalf("chooser title = %q, want task title", title)
 		}
 		want := []listview.Option{
-			{Label: "service:payments task-first", Value: viewFirstARN},
-			{Label: "service:payments task-second", Value: viewSecondARN},
+			{Label: "service:payments", Suffix: "task-first", Value: viewFirstARN},
+			{Label: "service:payments", Suffix: "task-second", Value: viewSecondARN},
 		}
 		if !reflect.DeepEqual(options, want) {
 			t.Fatalf("task options = %#v, want exact labels and full ARNs %#v", options, want)
@@ -86,17 +86,11 @@ func TestResolveTargetSelectsExactReadyTaskARN(t *testing.T) {
 	if got.TaskARN != viewSecondARN {
 		t.Errorf("Resolved.TaskARN = %q, want %q", got.TaskARN, viewSecondARN)
 	}
-	if !reflect.DeepEqual(got.Task, second) {
-		t.Errorf("Resolved.Task = %#v, want exact second task %#v", got.Task, second)
+	if got.ContainerName != "app" {
+		t.Errorf("Resolved.ContainerName = %q, want app", got.ContainerName)
 	}
-	if got.TaskID != "task-second" {
-		t.Errorf("Resolved.TaskID = %q, want %q", got.TaskID, "task-second")
-	}
-	if got.ContainerName != "app" || got.RuntimeID != "runtime-second" {
-		t.Errorf("resolved container = (%q, %q), want (%q, %q)", got.ContainerName, got.RuntimeID, "app", "runtime-second")
-	}
-	if want := "ecs:production_task-second_runtime-second"; got.SSMTarget() != want {
-		t.Errorf("Resolved.SSMTarget() = %q, want %q", got.SSMTarget(), want)
+	if want := "ecs:production_task-second_runtime-second"; got.SSMTarget != want {
+		t.Errorf("Resolved.SSMTarget = %q, want %q", got.SSMTarget, want)
 	}
 }
 
@@ -106,7 +100,7 @@ func TestResolveTargetWaitsAfterClusterResolution(t *testing.T) {
 		clusters: []string{firstCluster, viewClusterARN},
 		tasks:    []types.Task{viewReadyTask(viewFirstARN, "service:payments", viewReadyContainer("app", "runtime"))},
 	}
-	choose := func(title string, options []listview.Option) (string, bool, error) {
+	choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 		if !strings.Contains(strings.ToLower(title), "cluster") {
 			t.Fatalf("chooser title = %q, want cluster title", title)
 		}
@@ -142,8 +136,8 @@ func TestResolveTargetWaitsAfterClusterResolution(t *testing.T) {
 	if resolver.waitClock == nil {
 		t.Error("WaitForEligibleTasks clock = nil, want production clock")
 	}
-	if got.ECSCluster != viewClusterARN || got.ClusterName != "production" {
-		t.Errorf("resolved cluster = (%q, %q), want (%q, %q)", got.ECSCluster, got.ClusterName, viewClusterARN, "production")
+	if got.ECSCluster != viewClusterARN {
+		t.Errorf("resolved ECS cluster = %q, want %q", got.ECSCluster, viewClusterARN)
 	}
 }
 
@@ -168,7 +162,7 @@ func TestResolveTargetRejectsUnofferedClusterChoice(t *testing.T) {
 				clusters: []string{viewClusterARN},
 				tasks:    []types.Task{viewReadyTask(viewFirstARN, "service:payments", viewReadyContainer("app", "runtime"))},
 			}
-			choose := func(title string, options []listview.Option) (string, bool, error) {
+			choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 				if !strings.Contains(strings.ToLower(title), "cluster") {
 					t.Fatalf("chooser title = %q, want cluster title", title)
 				}
@@ -191,7 +185,7 @@ func TestResolveTargetRejectsEmptyResourcesBeforeChooser(t *testing.T) {
 	t.Run("no clusters", func(t *testing.T) {
 		resolver := &fakeTargetResolver{}
 		chooseCalls := 0
-		choose := func(string, []listview.Option) (string, bool, error) {
+		choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 			chooseCalls++
 			return "", false, nil
 		}
@@ -209,7 +203,7 @@ func TestResolveTargetRejectsEmptyResourcesBeforeChooser(t *testing.T) {
 	t.Run("wait reports no eligible tasks", func(t *testing.T) {
 		waitErr := errors.New("no eligible tasks after waiting")
 		resolver := &fakeTargetResolver{waitErr: waitErr}
-		choose := func(string, []listview.Option) (string, bool, error) {
+		choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 			t.Fatal("chooser called after wait failure")
 			return "", false, nil
 		}
@@ -231,7 +225,7 @@ func TestResolveTargetRejectsEmptyResourcesBeforeChooser(t *testing.T) {
 		noneligible := viewReadyTask(viewFirstARN, "service:payments", container)
 		resolver := &fakeTargetResolver{tasks: []types.Task{noneligible}}
 		chooseCalls := 0
-		choose := func(string, []listview.Option) (string, bool, error) {
+		choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 			chooseCalls++
 			return "", false, nil
 		}
@@ -254,7 +248,7 @@ func TestResolveTargetAutomaticSelection(t *testing.T) {
 		)
 		resolver := &fakeTargetResolver{tasks: []types.Task{task}}
 		chooseCalls := 0
-		choose := func(title string, options []listview.Option) (string, bool, error) {
+		choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 			chooseCalls++
 			if !strings.Contains(strings.ToLower(title), "container") {
 				t.Fatalf("chooser title = %q, one task should skip task chooser", title)
@@ -286,7 +280,7 @@ func TestResolveTargetAutomaticSelection(t *testing.T) {
 		second := viewReadyTask(viewSecondARN, "service:payments", viewReadyContainer("app", "runtime-second"))
 		resolver := &fakeTargetResolver{tasks: []types.Task{first, second}}
 		chooseCalls := 0
-		choose := func(title string, options []listview.Option) (string, bool, error) {
+		choose := func(_ context.Context, title string, options []listview.Option) (string, bool, error) {
 			chooseCalls++
 			if !strings.Contains(strings.ToLower(title), "task") {
 				t.Fatalf("chooser title = %q, one eligible container should skip container chooser", title)
@@ -301,8 +295,8 @@ func TestResolveTargetAutomaticSelection(t *testing.T) {
 		if chooseCalls != 1 {
 			t.Fatalf("chooser call count = %d, want task chooser only", chooseCalls)
 		}
-		if got.ContainerName != "app" || got.RuntimeID != "runtime-app" {
-			t.Errorf("resolved container = (%q, %q), want (%q, %q)", got.ContainerName, got.RuntimeID, "app", "runtime-app")
+		if got.ContainerName != "app" || got.SSMTarget != "ecs:production_task-first_runtime-app" {
+			t.Errorf("unexpected resolved container or session target: %+v", got)
 		}
 	})
 }
@@ -347,7 +341,7 @@ func TestResolveTargetUserCancellation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			chooseCalls := 0
-			choose := func(title string, _ []listview.Option) (string, bool, error) {
+			choose := func(_ context.Context, title string, _ []listview.Option) (string, bool, error) {
 				chooseCalls++
 				if !strings.Contains(strings.ToLower(title), tt.wantTitle) {
 					t.Fatalf("chooser title = %q, want %q resource", title, tt.wantTitle)
@@ -424,7 +418,7 @@ func TestResolveTargetPropagatesChooserErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			chooseErr := errors.New("chooser sentinel")
 			chooseCalls := 0
-			choose := func(title string, _ []listview.Option) (string, bool, error) {
+			choose := func(_ context.Context, title string, _ []listview.Option) (string, bool, error) {
 				chooseCalls++
 				if !strings.Contains(strings.ToLower(title), tt.wantResource) {
 					t.Fatalf("chooser title = %q, want %q resource", title, tt.wantResource)
@@ -455,7 +449,7 @@ func TestResolveTargetPreservesFullClusterARN(t *testing.T) {
 	resolver := &fakeTargetResolver{
 		tasks: []types.Task{viewReadyTask(viewFirstARN, "service:payments", viewReadyContainer("app", "runtime"))},
 	}
-	choose := func(string, []listview.Option) (string, bool, error) {
+	choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 		t.Fatal("chooser called for one task and one container with explicit cluster")
 		return "", false, nil
 	}
@@ -467,8 +461,8 @@ func TestResolveTargetPreservesFullClusterARN(t *testing.T) {
 	if got.ECSCluster != viewClusterARN {
 		t.Errorf("Resolved.ECSCluster = %q, want exact trimmed ARN %q", got.ECSCluster, viewClusterARN)
 	}
-	if got.ClusterName != "production" {
-		t.Errorf("Resolved.ClusterName = %q, want %q", got.ClusterName, "production")
+	if got.SSMTarget != "ecs:production_task-first_runtime" {
+		t.Errorf("unexpected SSM target for full cluster ARN: %q", got.SSMTarget)
 	}
 	if resolver.waitCluster != viewClusterARN {
 		t.Errorf("WaitForEligibleTasks cluster = %q, want exact ARN %q", resolver.waitCluster, viewClusterARN)
@@ -513,7 +507,7 @@ func TestResolveTargetRejectsMalformedMetadata(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			chooseCalls := 0
-			choose := func(string, []listview.Option) (string, bool, error) {
+			choose := func(context.Context, string, []listview.Option) (string, bool, error) {
 				chooseCalls++
 				return "", false, nil
 			}
@@ -540,8 +534,8 @@ func TestTaskOptionsUsesFallbackLabel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("taskOptions() error = %v", err)
 	}
-	if want := "task task-first"; got[0].Label != want {
-		t.Fatalf("taskOptions()[0].Label = %q, want %q", got[0].Label, want)
+	if got[0].Label != "task" || got[0].Suffix != "task-first" {
+		t.Fatalf("task option = %#v, want fallback label with task ID", got[0])
 	}
 }
 
