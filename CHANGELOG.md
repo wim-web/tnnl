@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.42](https://github.com/wim-web/tnnl/compare/v0.6.41...v0.6.42) (2026-12-08)
+
+
+### Bug Fixes
+
+* **input:** validate JSON and cancel streams ([#236](https://github.com/wim-web/tnnl/issues/236)) ([81fee8c](https://github.com/wim-web/tnnl/commit/81fee8ca8526e6e08bd0aba58c3fb7754774f591))
+* **picker:** select the visible ECS target and honor cancellation ([#233](https://github.com/wim-web/tnnl/issues/233)) ([d9e54fb](https://github.com/wim-web/tnnl/commit/d9e54fb353fdcd5bd673bc92965811d4a129873d))
+* **session:** confirm port startup and reap interrupted plugins ([#235](https://github.com/wim-web/tnnl/issues/235)) ([1b766db](https://github.com/wim-web/tnnl/commit/1b766db58f1824f9cdb580e13478daadfccbc4bc))
+* **ssm:** align connection settings and retry only safe requests ([#234](https://github.com/wim-web/tnnl/issues/234)) ([5b711dc](https://github.com/wim-web/tnnl/commit/5b711dc0049b68845022c8e5b647c0c0df308a1b))
+* **terraform:** provision a least-privilege ECS and RDS demo ([#238](https://github.com/wim-web/tnnl/issues/238)) ([2f80681](https://github.com/wim-web/tnnl/commit/2f806819cf4040a311945ce481a90e3db8e88035))
+* **update:** validate releases and serialize executable replacement ([#237](https://github.com/wim-web/tnnl/issues/237)) ([a782fa2](https://github.com/wim-web/tnnl/commit/a782fa2076f20f0c14b1819b2df27e623185a6f6))
+
 ## [0.6.41](https://github.com/wim-web/tnnl/compare/v0.6.40...v0.6.41) (2026-12-04)
 
 
