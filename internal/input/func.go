@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode"
 )
@@ -19,45 +18,18 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 	}
 	jsonData = append(jsonData, '\n')
 
-	existing, err := os.Lstat(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("inspect input file %q: %w", path, err)
+	flags := os.O_CREATE | os.O_WRONLY
+	if force {
+		flags |= os.O_TRUNC
+	} else {
+		flags |= os.O_EXCL
 	}
-	var original *templateOriginal
-	if existing != nil {
-		if !force {
-			return fmt.Errorf("create input file %q: %w", path, os.ErrExist)
-		}
-		if !existing.Mode().IsRegular() {
-			return fmt.Errorf("replace input file %q: destination must be a regular file", path)
-		}
-		original, err = openTemplateOriginal(path, existing)
-		if err != nil {
-			return fmt.Errorf("open input file %q for replacement: %w", path, err)
-		}
-		defer original.Close()
-	}
-	dir, _ := filepath.Split(path)
-	if dir == "" {
-		dir = "."
-	}
-	file, err := os.CreateTemp(dir, ".tnnl-input-*")
+
+	file, err := os.OpenFile(path, flags, 0o600)
 	if err != nil {
 		return fmt.Errorf("create input file %q: %w", path, err)
 	}
-	published := false
-	defer func() {
-		if !published {
-			_ = os.Remove(file.Name())
-		}
-	}()
 
-	if original != nil {
-		if err := original.copyAccess(file); err != nil {
-			_ = file.Close()
-			return fmt.Errorf("preserve input file access %q: %w", path, err)
-		}
-	}
 	written, err := file.Write(jsonData)
 	if err == nil && written != len(jsonData) {
 		err = io.ErrShortWrite
@@ -67,12 +39,6 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 		return fmt.Errorf("write input file %q: %w", path, err)
 	}
 
-	if original != nil {
-		if err := original.finishMode(file); err != nil {
-			_ = file.Close()
-			return fmt.Errorf("preserve input file permissions %q: %w", path, err)
-		}
-	}
 	if err := file.Sync(); err != nil {
 		_ = file.Close()
 		return fmt.Errorf("sync input file %q: %w", path, err)
@@ -82,10 +48,6 @@ func MakeInputFile(skeleton any, path string, force bool) error {
 		return fmt.Errorf("close input file %q: %w", path, err)
 	}
 
-	if err := publishTemplate(file.Name(), path, original); err != nil {
-		return fmt.Errorf("publish input file %q: %w", path, err)
-	}
-	published = true
 	return nil
 }
 
