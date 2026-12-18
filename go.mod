@@ -11,7 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.107.1
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.85.1
 	github.com/aws/smithy-go v1.29.0
-	github.com/charmbracelet/x/ansi v0.12.0
+	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/mattn/go-runewidth v0.0.33
 	github.com/spf13/cobra v1.10.2
