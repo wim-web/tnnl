@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.43](https://github.com/wim-web/tnnl/compare/v0.6.42...v0.6.43) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#244](https://github.com/wim-web/tnnl/issues/244)) ([7c6bc87](https://github.com/wim-web/tnnl/commit/7c6bc87276048f6196b759019989647deaff5b4e))
+* **deps:** update module charm.land/bubbletea/v2 to v2.3.0 ([#254](https://github.com/wim-web/tnnl/issues/254)) ([0e15afa](https://github.com/wim-web/tnnl/commit/0e15afacb69c7be4d34e28dc522a56505603bf4d))
+* **deps:** update module github.com/mattn/go-runewidth to v0.0.33 ([#253](https://github.com/wim-web/tnnl/issues/253)) ([13ce630](https://github.com/wim-web/tnnl/commit/13ce630083c39f1217c77a1c6967a873ff29d036))
+* **deps:** update module golang.org/x/mod to v0.44.0 ([#247](https://github.com/wim-web/tnnl/issues/247)) ([db00bff](https://github.com/wim-web/tnnl/commit/db00bff0096dc84ae9dbfd2de07f9e9d3fce77f7))
+* **deps:** update module golang.org/x/sys to v0.51.0 ([#248](https://github.com/wim-web/tnnl/issues/248)) ([6469009](https://github.com/wim-web/tnnl/commit/64690099d62ca620963639a5921d758884ba8ced))
+
 ## [0.6.42](https://github.com/wim-web/tnnl/compare/v0.6.41...v0.6.42) (2026-12-08)
 
 
