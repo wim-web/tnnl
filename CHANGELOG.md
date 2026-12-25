@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.44](https://github.com/wim-web/tnnl/compare/v0.6.43...v0.6.44) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update module charm.land/bubbletea/v2 to v2.4.1 ([#259](https://github.com/wim-web/tnnl/issues/259)) ([06b9763](https://github.com/wim-web/tnnl/commit/06b97636490e99e83201e2502dbbb6d0049ff18a))
+* **deps:** update module github.com/charmbracelet/x/ansi to v0.12.2 ([#257](https://github.com/wim-web/tnnl/issues/257)) ([d05ece9](https://github.com/wim-web/tnnl/commit/d05ece9949435a79b442c36ca99af5771b0b0816))
+
 ## [0.6.43](https://github.com/wim-web/tnnl/compare/v0.6.42...v0.6.43) (2026-12-18)
 
 
